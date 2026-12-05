@@ -4,3 +4,10 @@ tests/
 .github/
 .vscode/
 
+# Development-only configuration and agent instructions
+conftest.py
+pytest.ini
+.jev-lint.yaml
+AGENTS.md
+CLAUDE.md
+requirements-dev.txt
