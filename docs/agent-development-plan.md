@@ -1,9 +1,9 @@
 # Agent Development Plan
 
 - Status: Proposed
-- Last reviewed: 2026-07-11
+- Last reviewed: 2026-12-05
 - Source: Adapted from `experiments/plan.md`
-- Scope: Codex Extension and similar coding agents working on this repository.
+- Scope: Coding agents working on this repository.
 - Update when: Agent workflow, testing policy, documentation routing, or release verification expectations change.
 
 This document defines the repository-level plan for making AI-assisted
@@ -70,44 +70,34 @@ existing `tests/core`, `tests/services`, and root-level focused tests.
 
 Status: Done.
 
-Create a tracked `AGENTS.md` at the repository root. This should be the first
-file a coding agent reads before making changes.
+Create a tracked `AGENTS.md` at the repository root.
 
-`AGENTS.md` should stay concise and route agents to the detailed docs instead of
-copying all rules inline.
+`AGENTS.md` holds the code rules that a diff can be checked against, extracted
+from the canonical `docs/` files and naming its source in each section. jev-lint
+checks commits against this file only, so a rule it should enforce must be
+written there. Process rules that a diff cannot show (environment, which docs to
+read, final-response contents) stay out of it.
 
-Recommended contents:
+`CLAUDE.md` imports `AGENTS.md` and adds those process rules for Claude Code,
+which reads `CLAUDE.md` instead of `AGENTS.md` when both exist.
 
-- Repository purpose and major modules.
-- Required document reading order.
-- Implementation planning expectations.
-- Testing expectations.
-- Documentation update expectations.
-- Definition of Done.
-- Manual ComfyUI validation boundary.
+When a rule in `AGENTS.md` changes, update its source document in `docs/` in the
+same change, so the two never disagree.
 
-`AGENTS.md` should complement `docs/index.md`; it should not replace the docs
-index. The intended split is:
+The intended split is:
 
-- `AGENTS.md`: mandatory agent operating rules.
+- `AGENTS.md`: diff-checkable code rules.
+- `CLAUDE.md`: agent environment, `docs/` reading conditions, and reporting.
 - `docs/index.md`: map of maintained project documentation.
 
 ### 2. Define Documentation Routing
 
 Status: Done.
 
-Use `docs/index.md` as the human-readable documentation map, and make
-`AGENTS.md` the agent-readable entry point.
-
-The expected routing is:
-
-- General code change: read `AGENTS.md`, then `docs/index.md`.
-- Refactoring: also read `docs/refactoring-rules.md`.
-- Tests: also read `docs/testing-rules.md`.
-- Logging or exception handling: also read `docs/logging-guidelines.md`.
-- Public behavior, parameters, or release notes: also read
-  `docs/change-documentation-guidelines.md`.
-- Architecture-sensitive work: also read `docs/architecture.md`.
+Use `docs/index.md` as the human-readable documentation map. Agents get the
+summarized rules from `AGENTS.md` and read a `docs/` file only when the task
+needs its detail; the conditions are listed in `CLAUDE.md` under "When to Read
+`docs/`".
 
 ### 3. Add an Implementation Plan Template
 
@@ -310,8 +300,8 @@ Before starting `agent-check.ps1`, complete the following:
 
 Status: Done.
 
-Add the final Definition of Done to `AGENTS.md`, then mirror or reference it from
-templates.
+Keep the final Definition of Done in the "Reporting" section of `CLAUDE.md`,
+then mirror or reference it from templates.
 
 Recommended baseline:
 
@@ -340,11 +330,16 @@ high-value behavior testable.
 
 ### Improve Agent Knowledge Organization
 
-As the repository grows, consider keeping `AGENTS.md` short and moving deeper
-agent guidance into focused docs. The rule should be:
+As the repository grows, keep `AGENTS.md` limited to rules a diff can show and
+`CLAUDE.md` short. The rule should be:
 
-- `AGENTS.md` tells agents what to read and what must be true before completion.
+- `AGENTS.md` states the code rules each change must follow.
+- `CLAUDE.md` tells agents what to read and what must be true before completion.
 - `docs/*` explains the detailed policy.
+
+If `AGENTS.md` grows large and many sessions do not change code, consider
+dropping the import from `CLAUDE.md` and reading `AGENTS.md` only before code
+changes, with jev-lint run before each commit as the safeguard.
 
 ## Recommended Execution Order
 
@@ -362,8 +357,9 @@ agent guidance into focused docs. The rule should be:
 
 The desired workflow is:
 
-1. The agent reads `AGENTS.md`.
-2. The agent follows documentation routing through `docs/index.md`.
+1. The agent reads `AGENTS.md` (through `CLAUDE.md` for Claude Code).
+2. The agent reads the `docs/` files whose conditions in `CLAUDE.md` match the
+   task.
 3. The agent prepares an appropriately sized implementation plan.
 4. The agent implements the change.
 5. The agent adds or updates relevant tests.

@@ -25,6 +25,11 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
   - Unsupported `advanced_backend_kwargs` keys now produce the same ignored-key
     warning as the other advanced sections when `log_level` is not `minimal`.
 
+- Documentation
+  - Rewrote `AGENTS.md` as the diff-checkable code rules extracted from `docs/`,
+    so jev-lint can check changes against it, and moved the environment,
+    `docs/` reading conditions, and reporting rules to a new `CLAUDE.md`.
+
 ---
 
 ## [1.6.0] - 2026-09-30
