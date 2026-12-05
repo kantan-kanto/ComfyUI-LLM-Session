@@ -68,6 +68,9 @@ _core_kv_state = _import_layer_module("core.kv_state")
 build_kv_state_signature = _core_kv_state.build_kv_state_signature
 try_restore_kv_state = _core_kv_state.try_restore_kv_state
 try_save_kv_state = _core_kv_state.try_save_kv_state
+tokenize_completion_prompt = _core_kv_state.tokenize_completion_prompt
+stable_prefix_len = _core_kv_state.stable_prefix_len
+prefill_prompt_prefix = _core_kv_state.prefill_prompt_prefix
 
 _core_runtime_container = _import_layer_module("core.runtime_container")
 RuntimeContainer = _core_runtime_container.RuntimeContainer
@@ -3434,41 +3437,6 @@ def _kv_state_debug_info(state: Any) -> str:
     return f"type={stype}, size={size}, llama_state_size={llama_state_size}"
 
 
-def _saved_llama_state_size(state: Any) -> Optional[int]:
-    """Best-effort extraction of llama_state_size from LlamaState-like payload."""
-    try:
-        lss = getattr(state, "llama_state_size", None)
-        if lss is not None:
-            return int(lss)
-    except Exception:
-        pass
-    try:
-        raw = getattr(state, "llama_state", None)
-        if raw is not None:
-            return int(len(raw))
-    except Exception:
-        pass
-    return None
-
-
-def _current_llama_state_size(llm: Any) -> Optional[int]:
-    """Best-effort query of current backend state size for compatibility pre-check."""
-    try:
-        import llama_cpp  # type: ignore
-        capi = getattr(llama_cpp, "llama_cpp", None)
-        if capi is None:
-            return None
-        fn = getattr(capi, "llama_state_get_size", None) or getattr(capi, "llama_get_state_size", None)
-        if not callable(fn):
-            return None
-        ctx_obj = getattr(getattr(llm, "_ctx", None), "ctx", None)
-        if ctx_obj is None:
-            return None
-        return int(fn(ctx_obj))
-    except Exception:
-        return None
-
-
 def _build_mmproj_options(available_mmprojs: list[str]) -> list[str]:
     if available_mmprojs:
         return available_mmprojs + [_MMPROJ_AUTO, _MMPROJ_NOT_REQUIRED]
@@ -3981,8 +3949,6 @@ def _build_turn_execution_dependencies(
         "build_kv_state_signature": build_kv_state_signature,
         "try_restore_kv_state": try_restore_kv_state,
         "is_state_data_mismatch_error": _is_state_data_mismatch_error,
-        "saved_llama_state_size": _saved_llama_state_size,
-        "current_llama_state_size": _current_llama_state_size,
         "kv_state_debug_info": _kv_state_debug_info,
         "get_context_turns": _get_context_turns,
         "mem_kv_state": container.mem_kv_state,
@@ -4003,6 +3969,9 @@ def _build_turn_execution_dependencies(
         "maybe_summarize_history": maybe_summarize_history,
         "atomic_write_json": _atomic_write_json,
         "try_save_kv_state": try_save_kv_state,
+        "tokenize_completion_prompt": tokenize_completion_prompt,
+        "stable_prefix_len": stable_prefix_len,
+        "prefill_prompt_prefix": prefill_prompt_prefix,
     }
 
 

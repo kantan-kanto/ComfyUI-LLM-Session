@@ -55,8 +55,6 @@ def _base_deps(history_ref, *, run_generation_result: GenerationRunResult):
         "build_kv_state_signature": lambda **_kwargs: "kvsig",
         "try_restore_kv_state": lambda **_kwargs: None,
         "is_state_data_mismatch_error": lambda _err: False,
-        "saved_llama_state_size": lambda _state: None,
-        "current_llama_state_size": lambda _llm: None,
         "kv_state_debug_info": lambda _state: "dbg",
         "get_context_turns": lambda _history, max_turns=None: [],
         "mem_kv_state": {},

@@ -1,7 +1,7 @@
 # Architecture Overview
 
 - Status: Canonical
-- Last reviewed: 2026-07-05
+- Last reviewed: 2026-12-05
 - Update when: Module boundaries, dependency direction, or tracked top-level directories change.
 
 This document describes the repository structure, module layering, and dependency
@@ -114,7 +114,9 @@ External runtime dependencies:
   UI defaults, and option labels.
 - `core/turn_types.py`: shared dataclass result types.
 - `core/continue_rewrite.py`: language-aware rewrite of `continue` prompts.
-- `core/kv_state.py`: KV state signature/build/restore/save helpers.
+- `core/kv_state.py`: KV state signature/build/restore/save helpers, and the
+  token-prefix helpers that find and prefill the prompt prefix the next turn
+  shares. The node injects them into services as dependencies.
 - `core/generation_runner.py`: shared generation retry, fallback flow, and
   injected interrupt/abort handling.
 - `core/logging_utils.py`: centralized logging helpers and safe exception

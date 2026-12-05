@@ -285,6 +285,18 @@ Controls fast in-memory caches usage during conversation.
 - LlamaTrieCache (recommended)
 - off
 
+`KV_cache` keeps one saved model state per `session_id` in memory and restores
+it when that session runs again, so the prompt part shared with the previous
+turn is not evaluated again. It helps when several `session_id` values take
+turns on the same `LLM Session Chat` model, and with hybrid models such as
+Qwen3.5/3.6/3.8 and Qwen4, which otherwise evaluate the whole conversation
+again every turn. `LLM Dialogue Cycle` loads a separate model for each speaker,
+so for other models each speaker's context already holds its own conversation
+and the log shows `KV state: HIT (already in context, N tokens)`. For text-only prompts the node builds itself, the state is
+saved just before generation, at the end of the part the next turn will share.
+With an mmproj loaded, the state is saved after generation and is much larger;
+see `docs/known-issues.md`.
+
 `LLM Dialogue Cycle` keeps model managers loaded during and after execution
 when `runtime_cache` is `KV_cache` or `LlamaTrieCache`. For other runtime cache
 modes, it unloads managers between turns and at execution end.

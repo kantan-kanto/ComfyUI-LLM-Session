@@ -10,10 +10,9 @@ regression context remain easy to follow. To find active work, check the
 
 ## Open Issues
 
-- [KV_cache load fails after llama-cpp-python update](#kv_cache-load-fails-after-llama-cpp-python-update)
 - [Summary updated_at can be newer than history meta saved_at](#summary-updated_at-can-be-newer-than-history-meta-saved_at)
 - [Gemma4 text-only output can enter channel/thought token sequences](#gemma4-text-only-output-can-enter-channelthought-token-sequences)
-- [Qwen4 reasoning effort is not part of the KV-state signature](#qwen4-reasoning-effort-is-not-part-of-the-kv-state-signature)
+- [KV_cache gains less in Vision mode](#kv_cache-gains-less-in-vision-mode)
 
 ## Status Legend
 
@@ -35,14 +34,20 @@ regression context remain easy to follow. To find active work, check the
 - Regression status: Unknown (baseline before refactor was not confirmed).
 - Notes: This issue was tracked separately from refactoring acceptance criteria.
 ## KV_cache load fails after llama-cpp-python update
-- Status: Open
+- Status: Resolved (2026-12-05)
 - First recorded: 2026-03-21
-- Scope: `LLM Session Chat` (confirmed) / `LLM Dialogue Cycle` (likely same path)
+- Scope: `LLM Session Chat` / `LLM Dialogue Cycle` with `runtime_cache=KV_cache`
 - Symptom: KV cache restore does not succeed and cache state is invalidated.
 - Observed log: `[LLM Session Chat] KV state: INVALIDATED (load failed)`
-- Current behavior: KV_cache is effectively not working (state is not reused across turns).
-- Regression status: Known pre-existing issue before P0 refactoring; no additional worsening observed in current refactoring.
-- Planned handling: Track as a separate bug-fix task after refactoring milestones.
+- Previous behavior: KV_cache never reused state across turns.
+- Root cause: Two independent causes, checked with llama-cpp-python 0.4.10 (JamePeng).
+  - A precheck compared the byte size of the saved state with the current context state and discarded the saved state when they differed. The state size grows with the tokens in the context, so it differed whenever another session had run, which is the only case where restoring helps. `load_state` itself works in 0.4.10; the `load failed` log was not reproduced.
+  - Hybrid recurrent/attention models (Qwen3.5/3.6/3.8, Qwen4) cannot roll their recurrent state back to an earlier position without a checkpoint. The state was saved after generation, but the next prompt renders the previous assistant message differently from the generation prompt (Qwen3.5 drops the empty `<think></think>` block), so it diverges before the end of the saved tokens and the whole prompt was evaluated again, even in the same session.
+- Resolution:
+  - The size precheck is removed. The saved state is loaded only when it lets the next prompt skip more tokens than the current context; with a built text prompt this is decided by comparing tokens, otherwise by the history signature.
+  - For prompts the node builds itself (text-only Qwen3.5/3.6/3.8, Qwen4, Gemma 4, MiniCPM-V 4.6), the node finds the prefix the next turn's prompt will share, evaluates up to it, saves the state there, and then generates. Other paths still save after generation.
+  - Measured on CPU with two alternating sessions and about 750 prompt tokens: Qwen3.5-9B later turns went from 10.6 s to 1.8 s, Gemma 4 E2B from 1.3 s to 0.43 s. Output was identical with and without the cache.
+- Regression status: Covered by `tests/core/test_kv_state.py` (including `test_try_restore_kv_state_loads_after_another_session_changed_the_context` and `test_try_restore_kv_state_with_prompt_loads_saved_prefix_for_hybrid_model`) and `tests/services/test_kv_state_service.py`.
 ## LLM Dialogue Cycle unloads model at end of execution
 - Status: Resolved (2026-03-22)
 - First recorded: 2026-03-21
@@ -118,14 +123,26 @@ regression context remain easy to follow. To find active work, check the
 - Regression status: Covered by `tests/services/test_history_persistence_service.py` and `test_recorded_reasoning_effort_matches_the_effort_the_model_used` in `tests/test_model_specific_parameter_flow.py`.
 
 ## Qwen4 reasoning effort is not part of the KV-state signature
-- Status: Open
+- Status: Resolved (2026-12-05)
 - First recorded: 2026-12-05
 - Scope: `runtime_cache=KV_cache` with a Qwen4 model in text-only mode
 - Symptom: The Qwen4 text-only prompt begins with `Reasoning effort is set to <effort>.`, but the KV-state signature is built from the system prompt and history only. After changing Qwen4 `enable_thinking` or `reasoning_effort`, a saved state can be restored for a prompt whose first tokens differ.
 - Impact: Unknown. llama-cpp-python compares the restored tokens with the new prompt and evaluates again from the first difference, so output should not be wrong, but the restore gains nothing. Qwen4 is a hybrid recurrent/attention model and KV-state restore has not been tested with it at all.
 - Notes: Qwen3.8 does not have this gap because its effort is part of the effective system prompt that the signature uses. Fixing it means adding the Qwen4 effort to the signature input in the KV-state service.
 - Planned handling: Fix together with [KV_cache load fails after llama-cpp-python update](#kv_cache-load-fails-after-llama-cpp-python-update). KV-state restore does not work at all yet, so a signature change could not be verified in a real run, and that investigation may change what the signature contains. A proposed fix is an optional signature input that is set only for Qwen4, so signatures of other models stay unchanged.
-- Regression status: Not covered yet.
+- Resolution: Text-only Qwen4 prompts are built by the node, so the KV-state restore now compares the prompt tokens, which include the effort line, instead of the signature. A state saved with another effort shares no reusable prefix and is not loaded. Qwen4 in Vision mode still uses the signature; see [KV_cache gains less in Vision mode](#kv_cache-gains-less-in-vision-mode).
+- Regression status: Covered by `test_try_restore_kv_state_with_prompt_skips_state_that_is_not_a_prefix` in `tests/core/test_kv_state.py`.
+
+## KV_cache gains less in Vision mode
+- Status: Open
+- First recorded: 2026-12-05
+- Scope: `runtime_cache=KV_cache` with an mmproj loaded, on turns without media
+- Symptom: The node does not build the prompt in Vision mode, so it saves the state after generation and decides restores by the history signature.
+  - Hybrid models (Qwen3.5/3.6/3.8, Qwen4) gain nothing: the next prompt diverges before the end of the saved tokens, so the whole prompt is evaluated again. A Qwen4 effort change is not in the signature, so a state saved with another effort can be loaded; output is still correct because llama-cpp-python re-evaluates from the first differing token.
+  - Vision models load with `logits_all=true`, so each saved state also holds the logits of every prompt token: about 790 MB per session for Gemma 4 E2B with 750 tokens. In one run the first restore took 140 s, likely from memory pressure; a repeat run took under 1.1 s.
+- Notes: Turns with media still skip KV state restore and save. Simple JSON `advanced_backend_kwargs.logits_all=false` makes the states much smaller.
+- Planned handling: Not scheduled. Measure the memory use before changing the Vision-mode save point.
+- Regression status: Not covered.
 
 ## Potential Refactoring Candidates (Not Confirmed Bugs)
 - Status: Tracking

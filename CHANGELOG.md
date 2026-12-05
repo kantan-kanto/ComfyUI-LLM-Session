@@ -4,6 +4,17 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Fixed
+  - `runtime_cache=KV_cache` reuses saved state again. A check that compared
+    state sizes discarded every saved state that could have helped, so the
+    cache never took effect.
+  - With `KV_cache`, Qwen3.5/3.6/3.8 and Qwen4 in text-only mode no longer
+    evaluate the whole conversation again each turn. The state is now saved
+    just before generation, where the next turn's prompt still matches.
+  - Qwen4 KV-state restore now takes the reasoning effort into account.
+
 ## [1.7.0] - 2026-12-05
 
 - Added

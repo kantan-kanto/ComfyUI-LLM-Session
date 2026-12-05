@@ -49,8 +49,6 @@ def _deps(*, restore_calls=None, save_calls=None):
         "try_restore_kv_state": lambda **kwargs: restore_calls.append(kwargs),
         "try_save_kv_state": lambda **kwargs: save_calls.append(kwargs),
         "is_state_data_mismatch_error": lambda err: "state" in str(err),
-        "saved_llama_state_size": lambda _state: 10,
-        "current_llama_state_size": lambda _llm: 10,
         "kv_state_debug_info": lambda _state: "debug",
         "get_context_turns": lambda history, max_turns=None: history.get("turns", []),
         "mem_kv_state": {},
@@ -89,6 +87,126 @@ def test_restore_state_calls_try_restore_for_kv_cache() -> None:
     assert call["mem_kv_state"] is deps["mem_kv_state"]
     call["invalidate_cache"](llm, remove_disk_data=True)
     assert mgr.invalidate_calls == [(llm, True)]
+
+
+class PromptLLM:
+    def generate(self, tokens):
+        yield 0
+
+    def tokenize(self, text, add_bos, special):
+        return list(text)
+
+
+def _prefix_deps(*, restore_calls, save_calls, prefill_calls):
+    deps = _deps(restore_calls=restore_calls, save_calls=save_calls)
+
+    def _build_text_chat_request(**kwargs):
+        # One byte per message, plus "G" for the generation prompt.
+        return {"prompt": "".join(m["content"] for m in kwargs["messages"]) + "G"}
+
+    deps.update(
+        {
+            "build_text_chat_request": _build_text_chat_request,
+            "tokenize_completion_prompt": lambda _llm, prompt: [ord(c) for c in prompt],
+            "stable_prefix_len": lambda prompt, continuation: next(
+                (i for i, (a, b) in enumerate(zip(prompt, continuation)) if a != b),
+                min(len(prompt), len(continuation)),
+            ),
+            "prefill_prompt_prefix": lambda llm, tokens, n: prefill_calls.append((list(tokens), n)),
+        }
+    )
+    return deps
+
+
+def test_restore_state_saves_prompt_prefix_before_generation_for_built_prompts() -> None:
+    restore_calls, save_calls, prefill_calls = [], [], []
+    deps = _prefix_deps(restore_calls=restore_calls, save_calls=save_calls, prefill_calls=prefill_calls)
+    service = KvStateService()
+    messages = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]
+
+    service.restore_state(
+        request=_request(text_chat_builder_overrides=None),
+        deps=deps,
+        mgr=DummyManager(),
+        llm=PromptLLM(),
+        history={"turns": []},
+        model_path="model.gguf",
+        mmproj_path=None,
+        clear_kv_state_for_session=lambda _sid: None,
+        messages=messages,
+        text_chat_request={"prompt": "SUG"},
+    )
+
+    assert restore_calls[0]["prompt_tokens"] == [ord("S"), ord("U"), ord("G")]
+    # "SUG" and the continuation "SU……G" share "SU".
+    assert prefill_calls == [([ord("S"), ord("U"), ord("G")], 2)]
+    assert len(save_calls) == 1
+    assert service.prefix_state_saved is True
+
+    service.save_state(
+        request=_request(),
+        deps=deps,
+        llm=PromptLLM(),
+        history={"turns": []},
+        model_path="model.gguf",
+        mmproj_path=None,
+        kv_state_debug_info=deps["kv_state_debug_info"],
+        get_context_turns=deps["get_context_turns"],
+        prefix_state_saved=service.prefix_state_saved,
+    )
+    assert len(save_calls) == 1
+
+
+def test_restore_state_without_built_prompt_saves_after_generation() -> None:
+    restore_calls, save_calls, prefill_calls = [], [], []
+    deps = _prefix_deps(restore_calls=restore_calls, save_calls=save_calls, prefill_calls=prefill_calls)
+    service = KvStateService()
+
+    service.restore_state(
+        request=_request(),
+        deps=deps,
+        mgr=DummyManager(),
+        llm=PromptLLM(),
+        history={"turns": []},
+        model_path="model.gguf",
+        mmproj_path=None,
+        clear_kv_state_for_session=lambda _sid: None,
+        messages=[{"role": "user", "content": "U"}],
+        text_chat_request=None,
+    )
+
+    assert restore_calls[0]["prompt_tokens"] is None
+    assert prefill_calls == []
+    assert save_calls == []
+    assert service.prefix_state_saved is False
+
+
+def test_restore_state_falls_back_to_saving_after_generation_when_prefill_fails() -> None:
+    restore_calls, save_calls = [], []
+    deps = _prefix_deps(restore_calls=restore_calls, save_calls=save_calls, prefill_calls=[])
+
+    def _fail_prefill(_llm, _tokens, _n):
+        raise RuntimeError("decode failed")
+
+    deps["prefill_prompt_prefix"] = _fail_prefill
+    service = KvStateService()
+
+    service.restore_state(
+        request=_request(),
+        deps=deps,
+        mgr=DummyManager(),
+        llm=PromptLLM(),
+        history={"turns": []},
+        model_path="model.gguf",
+        mmproj_path=None,
+        clear_kv_state_for_session=lambda _sid: None,
+        messages=[{"role": "user", "content": "U"}],
+        text_chat_request={"prompt": "UG"},
+    )
+
+    assert len(restore_calls) == 1
+    assert save_calls == []
+    assert service.prefix_state_saved is False
 
 
 def test_restore_state_skips_try_restore_when_cache_off_or_media_present() -> None:

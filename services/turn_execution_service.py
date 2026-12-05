@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, TypedDict
+from typing import Any, Callable, Dict, List, Optional, Sequence, TypedDict
 
 try:
     from ..core.logging_utils import (
@@ -52,8 +52,6 @@ class TurnExecutionDependencies(TypedDict):
     build_kv_state_signature: Callable[..., str]
     try_restore_kv_state: Callable[..., None]
     is_state_data_mismatch_error: Callable[[Exception], bool]
-    saved_llama_state_size: Callable[[Any], Optional[int]]
-    current_llama_state_size: Callable[[Any], Optional[int]]
     kv_state_debug_info: Callable[[Any], str]
     get_context_turns: Callable[..., List[Dict[str, Any]]]
     mem_kv_state: Dict[str, Any]
@@ -74,6 +72,9 @@ class TurnExecutionDependencies(TypedDict):
     maybe_summarize_history: Callable[..., Dict[str, Any]]
     atomic_write_json: Callable[[str, Dict[str, Any]], None]
     try_save_kv_state: Callable[..., None]
+    tokenize_completion_prompt: Callable[[Any, str], List[int]]
+    stable_prefix_len: Callable[[Sequence[int], Sequence[int]], int]
+    prefill_prompt_prefix: Callable[[Any, Sequence[int], int], None]
 
 @dataclass(frozen=True)
 class TurnExecutionRequest:
@@ -607,6 +608,8 @@ class TurnExecutionService:
         mmproj_path: Optional[str],
         clear_kv_state_for_session: Any,
         effective_system_prompt: str,
+        messages: Any = None,
+        text_chat_request: Any = None,
     ) -> tuple[Any, Any, Any]:
         return self._kv_state_service.restore_state(
             request=request,
@@ -618,6 +621,8 @@ class TurnExecutionService:
             mmproj_path=mmproj_path,
             clear_kv_state_for_session=clear_kv_state_for_session,
             effective_system_prompt=effective_system_prompt,
+            messages=messages,
+            text_chat_request=text_chat_request,
         )
 
     def _persist_history_and_summary(
@@ -657,6 +662,7 @@ class TurnExecutionService:
         kv_state_debug_info: Any,
         get_context_turns: Any,
         effective_system_prompt: str,
+        prefix_state_saved: bool = False,
     ) -> None:
         self._kv_state_service.save_state(
             request=request,
@@ -668,6 +674,7 @@ class TurnExecutionService:
             kv_state_debug_info=kv_state_debug_info,
             get_context_turns=get_context_turns,
             effective_system_prompt=effective_system_prompt,
+            prefix_state_saved=prefix_state_saved,
         )
 
     def execute_turn(self, request: TurnExecutionRequest) -> TurnExecutionResult:
@@ -813,7 +820,10 @@ class TurnExecutionService:
             mmproj_path=mmproj_path,
             clear_kv_state_for_session=clear_kv_state_for_session,
             effective_system_prompt=effective_system_prompt,
+            messages=messages,
+            text_chat_request=text_chat_request,
         )
+        prefix_state_saved = bool(getattr(self._kv_state_service, "prefix_state_saved", False))
         _record_debug_timing("kv_restore", t_kv_restore)
         _log_debug_timings("before generation")
 
@@ -919,6 +929,7 @@ class TurnExecutionService:
             kv_state_debug_info=kv_state_debug_info,
             get_context_turns=get_context_turns,
             effective_system_prompt=effective_system_prompt,
+            prefix_state_saved=prefix_state_saved,
         )
         _record_debug_timing("kv_save", t_kv_save)
         _log_debug_timings("complete")
