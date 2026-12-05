@@ -1,7 +1,7 @@
 # Testing Rules
 
 - Status: Canonical
-- Last reviewed: 2026-07-05
+- Last reviewed: 2026-12-06
 - Update when: Test structure, coverage expectations, fixture policy, or
   regression-test rules change.
 
@@ -133,6 +133,33 @@ Recommended defaults:
 4. Introduce coverage measurement before introducing a hard coverage threshold.
 5. Raise coverage thresholds gradually after currently-thin service areas are
    covered directly.
+
+## Real-Model Tests
+
+Unit tests use stubs, so they can only show how the code expects
+`llama-cpp-python` to behave. Tests marked `real_model` load real GGUF models
+and check that the backend still behaves that way.
+
+1. Write one test per backend assumption the code relies on, such as how a
+   prompt is tokenized or what a saved state contains. Do not run real models
+   to search for bugs without a stated assumption.
+2. Assert on values that are stable on one machine: token lists, numbers of
+   evaluated tokens, or results compared within the same run. Do not assert on
+   elapsed time or on fixed expected model output.
+3. Compare numeric results with a tolerance when the evaluation order differs.
+   Evaluating a prompt in one batch or in two changes next-token probabilities
+   slightly, so compare probabilities within a tolerance and require exact
+   equality only when the evaluation order is the same.
+4. Tests skip unless `LLM_SESSION_TEST_MODELS` lists model files separated by
+   `os.pathsep`; `LLM_SESSION_TEST_N_GPU_LAYERS` sets `n_gpu_layers`. Use a
+   small model, and add a hybrid model such as Qwen3.5 when recurrent-state
+   behavior matters.
+5. Run them with `pytest -m real_model` after updating `llama-cpp-python`,
+   after adding a model family, and after changing prompt building or KV-state
+   handling.
+
+Current coverage: `tests/core/test_kv_state_real_model.py` checks the
+assumptions behind KV-state prefix save and restore.
 
 ## Checklist
 

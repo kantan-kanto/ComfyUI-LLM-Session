@@ -1,7 +1,7 @@
 # Manual ComfyUI Test Checklist
 
 - Status: Canonical
-- Last reviewed: 2026-12-05
+- Last reviewed: 2026-12-06
 - Update when: Manual ComfyUI validation scope, triage, or checklist steps change.
 - Use when: A change may affect ComfyUI UI wiring, real graph execution, model
   loading, backend behavior, or user-visible runtime behavior.
@@ -247,6 +247,9 @@ Skip when:
 
 Required checks:
 
+- [ ] `pytest -m real_model` passes with `LLM_SESSION_TEST_MODELS` set to a
+  small model and a hybrid model such as Qwen3.5 (see
+  `docs/testing-rules.md`, Real-Model Tests).
 - [ ] Cache can be saved when expected.
 - [ ] Cache can be loaded when expected.
 - [ ] Generation still works when cache is disabled.

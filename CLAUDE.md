@@ -24,6 +24,10 @@ only that file. This file holds how to work here and is read only by Claude.
 
 - Run the focused tests for the files you changed, then the full suite before
   reporting a code change done. It runs in about 10 seconds.
+- Real-model tests (`pytest -m real_model`) skip unless `LLM_SESSION_TEST_MODELS`
+  is set. When they apply (see `docs/testing-rules.md`), set it to
+  `C:\ComfyUI\models\LLM\gemma-4-E2B-it-heretic-Q8_K_XL.gguf;C:\ComfyUI\models\LLM\System One\Qwen3.5-9B-Q8_0.gguf`.
+  They take about 2 minutes on CPU.
 
 ## Before Committing and Pushing
 
