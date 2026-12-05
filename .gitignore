@@ -53,3 +53,6 @@ experiments/
 
 # Scraps local notes
 .scraps/
+
+# jev-lint verdict cache
+.jev-lint/
