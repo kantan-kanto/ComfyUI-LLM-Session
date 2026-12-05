@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.7.0] - 2026-12-05
 
 - Added
   - Added Qwen4 (for example Qwen4-35B-A3B) as its own model family. Model

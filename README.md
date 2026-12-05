@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.6.0
+**Version:** 1.7.0
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -360,8 +360,10 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.6.0
+### Current Version: 1.7.0
 
-- Added Simple-node JSON config `advanced_generation_kwargs.image_max_pixels` to control how much IMAGE detail reaches Vision models; `1048576` is recommended for Gemma 4 and Qwen3.x.
-- Gemma 4 Vision now uses a fixed 512-token per-image limit, so it uses finer detail when `image_max_pixels` is raised without risking a llama.cpp abort.
-- See [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) for per-model token and pixel guidance.
+- Added Qwen4 (for example Qwen4-35B-A3B) for text and Vision. Vision uses the chat template embedded in the GGUF; thinking is off by default and uses reasoning effort `high` when enabled.
+- Split GGUF models appear once in the model list as their first file.
+- Added Simple-node JSON backend controls `advanced_backend_kwargs.n_batch`, `n_ubatch`, `verbosity`, and `logits_all`.
+- Turn history records `reasoning_effort` only for models that use it.
+- See [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.

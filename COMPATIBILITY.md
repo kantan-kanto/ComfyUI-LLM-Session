@@ -59,7 +59,7 @@ and mmproj discovery are also covered by automated tests.
 
 ## MoE Models (Backend-Dependent)
 
-- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, and Gemma4-26B-A4B: confirmed working
+- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, and Gemma4-26B-A4B: confirmed working
 - Mixtral 8x7B GGUF: may fail to load depending on backend build
 
 Mixtral failures occur at model load time and are likely backend-related.
@@ -102,10 +102,10 @@ initialization.
 
 **Important:** Model compatibility varies by llama-cpp-python version. Based on my testing environment:
 
-| Version | confirmed <br> models <br> (Text)| Qwen2.5-VL <br> LLaVA <br> Llama-3.1 <br> MiniCPM-V 2.6 <br> Gemma 3/4 <br> (Vision) | Qwen3-VL <br> Qwen3.5/3.6 <br> GLM-4.6V <br> MiniCPM-V 4.6 <br> (Vision) | Gemma 4 <br> (Audio)|
+| Version | confirmed <br> models <br> (Text)| Qwen2.5-VL <br> LLaVA <br> Llama-3.1 <br> MiniCPM-V 2.6 <br> Gemma 3/4 <br> (Vision) | Qwen3-VL <br> Qwen3.x <br> Qwen4 <br> GLM-4.6V <br> MiniCPM-V 4.6 <br> (Vision) | Gemma 4 <br> (Audio)|
 |---------|-------------------|-------------------|-------------------|-------------------|
 | 0.3.32+ (PyPI) | ✅* | ✅ | ❌ | ❌ |
-| 0.3.40+ (JamePeng fork) | ✅ | ✅ | ✅ | ✅ |
+| 0.4.10+ (JamePeng fork) | ✅ | ✅ | ✅ | ✅ |
 
 **Note:** Entries marked with `*` either do not work on PyPI `llama-cpp-python` or have not been tested on it.
 
