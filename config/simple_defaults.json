@@ -32,6 +32,11 @@
     "reasoning_effort": "medium",
     "official_sampling_override": false
   },
+  "qwen4": {
+    "enable_thinking": false,
+    "reasoning_effort": "high",
+    "official_sampling_override": false
+  },
   "minicpm-v-4.6": {
     "enable_thinking": false
   },

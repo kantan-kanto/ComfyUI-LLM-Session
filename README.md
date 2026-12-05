@@ -140,6 +140,10 @@ ComfyUI/models/LLM/
 └── ...
 ```
 
+Keep every file of a split GGUF (`*-00001-of-00002.gguf`, `*-00002-of-00002.gguf`, ...)
+in the same folder. The model list shows only the first file; select it and
+llama.cpp loads the rest.
+
 **Notes for Vision models**
 
 When using Vision-capable models, please follow these rules:
@@ -156,7 +160,7 @@ When using Vision-capable models, please follow these rules:
 
 Supported model-family prefixes / aliases:
 
-`llava-1-5, llava15, llava-v1.5, llava-1-6, llava16, llava-v1.6, moondream2, nanollava, llama-3, llama3, minicpm-v-2.6, minicpm-v-2_6, minicpmv26, minicpm-v-4.0, minicpm-v-4_0, minicpmv40, minicpm-v-4.5, minicpm-v-4_5, minicpmv45, minicpm-v-4.6, minicpm-v-4_6, minicpmv46, gemma3, gemma-3, gemma_3, gemma4, gemma-4, gemma_4, glm4.1v, glm4_1v, glm41v, glm-4.1v, glm4.6v, glm4_6v, glm46v, glm-4.6v, granitedocling, granite-docling, lfm2-vl, lfm2vl, lfm2.5-vl, lfm2.5vl, lfm2_5-vl, lfm2_5vl, paddleocr, qwen2.5-vl, qwen2_5-vl, qwen25vl, qwen3-vl, qwen3vl, qwen3.5, qwen3_5, qwen35, qwen-3.5, qwen-3_5, qwen3.6, qwen3_6, qwen36, qwen-3.6, qwen-3_6, qwen3.8, qwen3_8, qwen38, qwen-3.8, qwen-3_8, step3-vl, step3vl`
+`llava-1-5, llava15, llava-v1.5, llava-1-6, llava16, llava-v1.6, moondream2, nanollava, llama-3, llama3, minicpm-v-2.6, minicpm-v-2_6, minicpmv26, minicpm-v-4.0, minicpm-v-4_0, minicpmv40, minicpm-v-4.5, minicpm-v-4_5, minicpmv45, minicpm-v-4.6, minicpm-v-4_6, minicpmv46, gemma3, gemma-3, gemma_3, gemma4, gemma-4, gemma_4, glm4.1v, glm4_1v, glm41v, glm-4.1v, glm4.6v, glm4_6v, glm46v, glm-4.6v, granitedocling, granite-docling, lfm2-vl, lfm2vl, lfm2.5-vl, lfm2.5vl, lfm2_5-vl, lfm2_5vl, paddleocr, qwen2.5-vl, qwen2_5-vl, qwen25vl, qwen3-vl, qwen3vl, qwen3.5, qwen3_5, qwen35, qwen-3.5, qwen-3_5, qwen3.6, qwen3_6, qwen36, qwen-3.6, qwen-3_6, qwen3.8, qwen3_8, qwen38, qwen-3.8, qwen-3_8, qwen4, qwen-4, qwen_4, step3-vl, step3vl`
 
 ---
 
@@ -266,6 +270,7 @@ builds for the required chat handlers.
 - Qwen3.5 (9B / 27B / 35B-A3B)*
 - Qwen3.6 (27B / 35B-A3B)*
 - Qwen3.8 (27B)*
+- Qwen4 (35B-A3B)*
 
 **Note:** Entries marked with `*` either do not work on PyPI `llama-cpp-python` or have not been tested on it.
 
@@ -273,10 +278,16 @@ Qwen3.8 is detected as its own model family while reusing the compatible
 `Qwen35ChatHandler`. Vision recognition has been manually confirmed. Simple
 nodes also support Qwen3.8 `reasoning_effort` through JSON configuration.
 
+Qwen4 Vision uses `GenericMTMDChatHandler`, which renders the chat template
+embedded in the GGUF file. Qwen4 needs a JamePeng `llama-cpp-python` build whose
+llama.cpp supports the `qwen4exp` architecture. Split GGUF files such as
+`-00001-of-00002.gguf` appear once in the model list; select that first file.
+
 ### MoE Models
 
 - MoE models can work depending on backend support
 - Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, and Gemma4-26B-A4B confirmed working
+- Qwen4-35B-A3B (split GGUF) confirmed working in text and Vision mode
 - Mixtral GGUF may fail to load depending on llama.cpp / llama-cpp-python build
 
 ### Vision Models

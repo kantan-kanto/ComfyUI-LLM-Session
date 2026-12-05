@@ -37,6 +37,7 @@ This document summarizes empirical compatibility results obtained during develop
 - Qwen3.5 (9B / 27B / 35B-A3B)*
 - Qwen3.6 (27B / 35B-A3B)*
 - Qwen3.8 (27B)*
+- Qwen4 (35B-A3B)*
 
 **Note:** Entries marked with `*` either do not work on PyPI `llama-cpp-python` or have not been tested on it.
 
@@ -45,6 +46,14 @@ must not inherit Qwen3.5 settings. It still reuses `Qwen35ChatHandler` because
 the model declares the `qwen3_5` architecture. Qwen3.8 Vision recognition has
 been manually confirmed; text construction, family routing, and mmproj
 discovery are covered by automated tests.
+
+Qwen4 is a separate canonical node family. Its Vision mode uses
+`GenericMTMDChatHandler`, which renders the chat template embedded in the GGUF
+instead of a handler-specific template; there is no `Qwen4ChatHandler`.
+Qwen4-35B-A3B has been manually confirmed with a split GGUF: model listing and
+loading, Vision recognition with an auto-detected mmproj, and text-only chat
+with thinking off and on. Text construction, family routing, handler arguments,
+and mmproj discovery are also covered by automated tests.
 
 ---
 
@@ -117,6 +126,15 @@ real-runtime KV-cache behavior have not been established yet.
 Qwen3.8 `reasoning_effort` is supported only through Simple-node JSON config;
 it is not forwarded to the backend and is not exposed in Full-node UI.
 `preserve_thinking` and video input remain unsupported.
+
+Qwen4 needs a JamePeng build whose llama.cpp supports the `qwen4exp`
+architecture and that provides `GenericMTMDChatHandler`; `0.4.10` includes
+both. The model GGUF is often split into several files, and only the first
+file is listed. Qwen4 `reasoning_effort` (`xhigh`, `high`, `low`) is passed to
+the embedded chat template; with thinking disabled the template receives `off`.
+The node leaves the template's `preserve_thinking` default unchanged and does
+not support video input. MTP speculative decoding and the real-runtime
+KV-cache behavior of the hybrid Qwen4 architecture have not been tested.
 
 Recent JamePeng MTMD chat handlers use `mmproj_path` as the projector argument.
 Older handlers used `clip_model_path`. The node runtime prefers `mmproj_path`

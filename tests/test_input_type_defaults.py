@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from core.defaults import LOG_LEVEL_OPTIONS, PERSISTENT_CACHE_OPTIONS, RUNTIME_CACHE_OPTIONS
 
 
@@ -178,6 +180,80 @@ def test_simple_defaults_does_not_use_qwen35_reasoning_effort_for_qwen38(
     assert defaults["reasoning_effort"] == "medium"
 
 
+def test_simple_defaults_routes_qwen4_reasoning_effort_to_family_overrides(
+    load_nodes_module, tmp_path
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "qwen3.8": {"reasoning_effort": "low"},
+                "qwen4": {"enable_thinking": True, "reasoning_effort": "XHigh"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    assert defaults["chat_handler_overrides"]["qwen4"] == {
+        "enable_thinking": True,
+        "reasoning_effort": "xhigh",
+    }
+    assert defaults["text_chat_builder_overrides"]["qwen4"] == {
+        "enable_thinking": True,
+        "reasoning_effort": "xhigh",
+    }
+    # The Qwen3.8 field stays independent of the Qwen4 effort.
+    assert defaults["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize("invalid_effort", ["off", "medium", "maximum"])
+def test_simple_defaults_invalid_qwen4_reasoning_effort_warns_and_is_omitted(
+    load_nodes_module, tmp_path, capsys, invalid_effort
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps({"schema_version": 1, "qwen4": {"reasoning_effort": invalid_effort}}),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    assert "qwen4" not in defaults["chat_handler_overrides"]
+    assert "qwen4" not in defaults["text_chat_builder_overrides"]
+    assert "Invalid qwen4.reasoning_effort; using high" in capsys.readouterr().out
+
+
+def test_simple_qwen4_enable_thinking_wins_over_full_node_default(
+    load_nodes_module, tmp_path
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps(
+            {"schema_version": 1, "qwen4": {"enable_thinking": True, "reasoning_effort": "low"}}
+        ),
+        encoding="utf-8",
+    )
+    defaults = module._load_simple_defaults(str(config_path))
+
+    handler_overrides = module._merge_enable_thinking_chat_handler_overrides(
+        defaults["chat_handler_overrides"],
+        False,
+    )
+    builder_overrides = module._merge_enable_thinking_text_chat_builder_overrides(
+        defaults["text_chat_builder_overrides"],
+        False,
+    )
+
+    assert handler_overrides["qwen4"] == {"enable_thinking": True, "reasoning_effort": "low"}
+    assert builder_overrides["qwen4"] == {"enable_thinking": True, "reasoning_effort": "low"}
+
+
 def test_simple_defaults_reads_model_specific_official_sampling_overrides(
     load_nodes_module, tmp_path
 ):
@@ -198,6 +274,7 @@ def test_simple_defaults_reads_model_specific_official_sampling_overrides(
 
     assert defaults["official_sampling_overrides"] == {
         "qwen3.8": True,
+        "qwen4": False,
         "gemma4": True,
     }
 
@@ -213,6 +290,7 @@ def test_simple_defaults_disables_official_sampling_overrides_by_default(
 
     assert defaults["official_sampling_overrides"] == {
         "qwen3.8": False,
+        "qwen4": False,
         "gemma4": False,
     }
 
@@ -343,6 +421,44 @@ def test_official_sampling_override_uses_qwen38_non_thinking_mode(load_nodes_mod
         "min_p": 0.0,
         "present_penalty": 1.5,
     }
+
+
+@pytest.mark.parametrize(
+    ("qwen4_enable_thinking", "expected_profile", "expected_temperature", "expected_present_penalty"),
+    [
+        (True, "qwen4-thinking", 1.0, 0.0),
+        (False, "qwen4-non-thinking", 0.7, 1.5),
+    ],
+)
+def test_official_sampling_override_uses_qwen4_family_thinking_mode(
+    load_nodes_module,
+    qwen4_enable_thinking,
+    expected_profile,
+    expected_temperature,
+    expected_present_penalty,
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    resolved = module._resolve_official_sampling_turn_kwargs(
+        model="qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+        turn_kwargs={
+            "temperature": 0.2,
+            "top_p": 0.4,
+            "repeat_penalty": 1.4,
+            "chat_handler_overrides": {
+                "qwen3.8": {"enable_thinking": not qwen4_enable_thinking},
+                "qwen4": {"enable_thinking": qwen4_enable_thinking},
+            },
+            "advanced_generation_kwargs": {},
+        },
+        official_sampling_overrides={"qwen4": True},
+    )
+
+    assert resolved["official_sampling_profile"] == expected_profile
+    assert resolved["temperature"] == expected_temperature
+    assert resolved["repeat_penalty"] == 1.0
+    assert resolved["advanced_generation_kwargs"]["top_k"] == 20
+    assert resolved["advanced_generation_kwargs"]["present_penalty"] == expected_present_penalty
 
 
 def test_dialogue_cycle_resolves_official_sampling_per_model(load_nodes_module):

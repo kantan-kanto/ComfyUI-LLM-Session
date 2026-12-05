@@ -129,6 +129,7 @@ Default:
 Currently supported formats:
 - Qwen3.5 / Qwen3.6 compatibility path
 - Qwen3.8
+- Qwen4
 - Gemma 4
 - MiniCPM-V 4.6
 
@@ -143,6 +144,11 @@ Full nodes expose this as an optional UI setting. Simple nodes can override it i
   "reasoning_effort": "medium",
   "official_sampling_override": false
 },
+"qwen4": {
+  "enable_thinking": false,
+  "reasoning_effort": "high",
+  "official_sampling_override": false
+},
 "gemma4": {
   "enable_thinking": false,
   "official_sampling_override": false
@@ -155,17 +161,23 @@ Full nodes expose this as an optional UI setting. Simple nodes can override it i
 When disabled, the node asks the supported model/chat handler not to expose thinking output. This behavior still depends on the model, chat handler, and `llama-cpp-python` build, so some models may still emit internal channel text.
 
 By default, the node does not automatically change sampling settings with
-thinking mode. For Qwen3.8 and Gemma 4 recommended sampling values and their
+thinking mode. For Qwen3.8, Qwen4, and Gemma 4 recommended sampling values and their
 Simple JSON mapping, see [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
 
 Simple JSON can opt into automatic model-specific sampling with
-`official_sampling_override: true`. For Qwen3.8, `enable_thinking` selects the
+`official_sampling_override: true`. For Qwen3.8 and Qwen4, `enable_thinking` selects the
 thinking or non-thinking recommendation. The default is `false`.
 
 For Qwen3.8, `reasoning_effort` accepts `xhigh`, `medium`, or `low` in Simple
 JSON config. Its node default is `medium`; the setting has no effect when
 `enable_thinking` is false. Qwen3.5 settings are not used as a fallback for
 Qwen3.8.
+
+For Qwen4, `reasoning_effort` accepts `xhigh`, `high`, or `low` in Simple JSON
+config. Its default is `high` and it applies only when `enable_thinking` is
+true; with `enable_thinking: false` the model runs with reasoning effort `off`.
+Full nodes use `high` when their `enable_thinking` input is true. Qwen3.8
+`reasoning_effort` values are not used for Qwen4.
 
 Gemma 4 note:
 

@@ -110,6 +110,85 @@ def test_qwen38_summary_forced_override_wins_over_request_override(load_nodes_mo
     assert request["prompt"].endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
 
 
+_QWEN4_MODEL_PATH = "C:/models/LLM/qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+_QWEN4_MESSAGES = [
+    {"role": "system", "content": "SYS"},
+    {"role": "user", "content": "U1"},
+    {"role": "assistant", "content": "A1"},
+    {"role": "user", "content": "U2"},
+]
+
+
+# Expected prompts are the Qwen4 GGUF chat template rendered with llama-cpp-python's
+# Jinja environment for the same messages.
+@pytest.mark.parametrize(
+    ("builder_overrides", "expected_effort", "expected_tail"),
+    [
+        (None, "off", "<think></think>"),
+        ({"qwen4": {"enable_thinking": False, "reasoning_effort": "xhigh"}}, "off", "<think></think>"),
+        ({"qwen4": {"enable_thinking": True}}, "high", "<think>"),
+        ({"qwen4": {"enable_thinking": True, "reasoning_effort": "low"}}, "low", "<think>"),
+    ],
+)
+def test_qwen4_text_builder_matches_embedded_template(
+    load_nodes_module, builder_overrides, expected_effort, expected_tail
+):
+    module = load_nodes_module()
+
+    request = module._build_text_chat_request(
+        model_path=_QWEN4_MODEL_PATH,
+        mmproj_path=module._MMPROJ_NOT_REQUIRED,
+        messages=_QWEN4_MESSAGES,
+        text_chat_builder_overrides=builder_overrides,
+    )
+
+    assert request is not None
+    assert request["model_family"] == "qwen4"
+    assert request["prompt"] == (
+        f"<|im_start|>system\nReasoning effort is set to {expected_effort}.<|im_end|>\n"
+        "<|im_start|>system\nSYS<|im_end|>\n"
+        "<|im_start|>user\nU1<|im_end|>\n"
+        "<|im_start|>assistant\n<think></think>A1<|im_end|>\n"
+        "<|im_start|>user\nU2<|im_end|>\n"
+        f"<|im_start|>assistant\n{expected_tail}"
+    )
+    assert request["stop"] == ["<|im_end|>", "<|endoftext|>"]
+
+
+def test_qwen4_summary_forced_override_turns_thinking_off(load_nodes_module):
+    module = load_nodes_module()
+
+    overrides = module._merge_text_chat_builder_overrides(
+        model_path=_QWEN4_MODEL_PATH,
+        base_overrides={"qwen4": {"enable_thinking": True, "reasoning_effort": "xhigh"}},
+        forced_overrides_map=module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP,
+    )
+
+    request = module._build_text_chat_request(
+        model_path=_QWEN4_MODEL_PATH,
+        mmproj_path=None,
+        messages=[{"role": "user", "content": "Summarize."}],
+        text_chat_builder_overrides=overrides,
+    )
+
+    assert overrides["qwen4"]["enable_thinking"] is False
+    assert request is not None
+    assert request["prompt"].startswith("<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n")
+    assert request["prompt"].endswith("<|im_start|>assistant\n<think></think>")
+
+
+def test_reasoning_effort_does_not_prefix_qwen4_system_prompt(load_nodes_module):
+    module = load_nodes_module()
+
+    # Qwen4 effort lives in its chat template, not in the node-owned Qwen3.8 policy.
+    assert module._build_effective_system_prompt(
+        model_path=_QWEN4_MODEL_PATH,
+        system_prompt="User system rules.",
+        enable_thinking=True,
+        reasoning_effort="xhigh",
+    ) == "User system rules."
+
+
 
 def test_gemma4_text_builder_consumes_enable_thinking_false(load_nodes_module):
     module = load_nodes_module()

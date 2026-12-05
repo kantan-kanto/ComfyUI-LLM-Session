@@ -28,6 +28,31 @@ prompt construction; it does not pass `reasoning_effort` to
 `enable_thinking` is false, is not available in Full-node UI, and does not
 inherit from the `qwen3.5` JSON entry.
 
+## Qwen4 Reasoning Effort
+
+Qwen4 reads `reasoning_effort` from its own Simple-node JSON entry:
+
+```json
+{
+  "qwen4": {
+    "enable_thinking": true,
+    "reasoning_effort": "low"
+  }
+}
+```
+
+Supported values are `xhigh`, `high`, and `low`. The default is `high`, which is
+also the Qwen4 model default. Invalid values, including `off`, produce a warning
+and are ignored, so `high` is used. To turn thinking off, set
+`enable_thinking` to `false`; the model then runs with reasoning effort `off`.
+
+Unlike Qwen3.8, the value is passed to the Qwen4 chat template: as the
+`reasoning_effort` template argument of `GenericMTMDChatHandler` in Vision mode,
+and as the same `Reasoning effort is set to ...` system line in text-only
+prompts. Changing it in Vision mode reloads the model. Full nodes use `high`
+when their `enable_thinking` input is true. Qwen4 does not read
+`qwen3.8.reasoning_effort`.
+
 ## Vision Image Resolution
 
 Simple-node JSON can raise how much image detail reaches a Vision model:
@@ -54,7 +79,7 @@ setups. The chat handler also applies a fixed per-image token range:
 | Model family | Fixed handler setting | Approx. pixels |
 | --- | --- | --- |
 | Gemma 4 | `image_max_tokens: 512` | up to about 1,180,000 |
-| Qwen3-VL / Qwen3.5 / Qwen3.6 / Qwen3.8 | `image_min_tokens: 1024` | from about 1,050,000 |
+| Qwen3-VL / Qwen3.5 / Qwen3.6 / Qwen3.8 / Qwen4 | `image_min_tokens: 1024` | from about 1,050,000 |
 
 - Gemma 4 images above about 1,180,000 pixels are reduced to 512 tokens by the
   backend, so larger `image_max_pixels` values add no detail. The limit is fixed
@@ -208,7 +233,7 @@ thinking mode changes. Apply a recommendation either by setting the
 corresponding values explicitly or by enabling the model-specific official
 sampling override described below.
 
-Qwen3.8 recommends the following settings:
+Qwen3.8 and Qwen4 recommend the following settings:
 
 | Mode | `temperature` | `top_p` | `top_k` | `min_p` | `present_penalty` | `repeat_penalty` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -245,6 +270,10 @@ the model-specific `official_sampling_override` setting. Its default is
     "reasoning_effort": "medium",
     "official_sampling_override": true
   },
+  "qwen4": {
+    "enable_thinking": false,
+    "official_sampling_override": true
+  },
   "gemma4": {
     "enable_thinking": false,
     "official_sampling_override": true
@@ -256,22 +285,22 @@ When enabled, official values take priority over matching root-level settings
 and `advanced_generation_kwargs`, even when those values were explicitly set.
 Only parameters included in the documented recommendation are replaced:
 
-- Qwen3.8 thinking replaces `temperature`, `top_p`, `repeat_penalty`, `top_k`,
-  `min_p`, and `present_penalty` with the thinking row above.
-- Qwen3.8 non-thinking replaces the same six parameters with the non-thinking
-  row above.
+- Qwen3.8 and Qwen4 thinking replace `temperature`, `top_p`, `repeat_penalty`,
+  `top_k`, `min_p`, and `present_penalty` with the thinking row above.
+- Qwen3.8 and Qwen4 non-thinking replace the same six parameters with the
+  non-thinking row above.
 - Gemma 4 replaces `temperature`, `top_p`, and `top_k` only. Explicit
   `repeat_penalty`, `min_p`, and `present_penalty` values remain unchanged
   because they are not part of the documented Gemma 4 recommendation.
 
-Qwen3.8 selects its profile from `enable_thinking`; `reasoning_effort` does not
-select a different sampling profile. Dialogue Cycle resolves the setting for A
+Qwen3.8 and Qwen4 select their profile from their own `enable_thinking`;
+`reasoning_effort` does not select a different sampling profile. Dialogue Cycle resolves the setting for A
 and B independently, so mixed Qwen3.8 and Gemma 4 cycles use different values
 for each model. Summary generation is not overridden.
 
 Saved turn parameters contain the effective sampling values and an
 `official_sampling_profile` value such as `qwen3.8-thinking`,
-`qwen3.8-non-thinking`, or `gemma4`. The override does not change the KV-cache
+`qwen3.8-non-thinking`, `qwen4-thinking`, `qwen4-non-thinking`, or `gemma4`. The override does not change the KV-cache
 prompt signature.
 
 ### Other Advanced Parameters

@@ -23,6 +23,9 @@ import pytest
         ("C:/models/LLM/Qwen38-27B-Q4_K_M.gguf", "qwen3.8"),
         ("C:/models/LLM/Qwen-3.8-27B-Q4_K_M.gguf", "qwen3.8"),
         ("C:/models/LLM/Qwen-3_8-27B-Q4_K_M.gguf", "qwen3.8"),
+        ("C:/models/LLM/qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", "qwen4"),
+        ("C:/models/LLM/Qwen-4-35B-A3B-Q4_K_M.gguf", "qwen4"),
+        ("C:/models/LLM/Qwen_4-35B-A3B-Q4_K_M.gguf", "qwen4"),
     ],
 )
 def test_detect_model_family_aliases(load_nodes_module, model_path, expected_family):
@@ -65,12 +68,65 @@ def test_qwen38_reuses_qwen35_handler_and_generation_defaults(load_nodes_module)
     }
 
 
+def test_qwen4_uses_generic_mtmd_handler_with_thinking_off_defaults(load_nodes_module):
+    module = load_nodes_module()
+
+    assert module.DECLARED_CHAT_HANDLER_MAP["qwen4"] == "GenericMTMDChatHandler"
+    assert module.CHAT_HANDLER_KWARGS_MAP["qwen4"] == {
+        "enable_thinking": False,
+        "reasoning_effort": "high",
+        "image_min_tokens": 1024,
+    }
+    assert module.TEXT_CHAT_BUILDER_CONFIG_MAP["qwen4"] == {
+        "enable_thinking": False,
+        "reasoning_effort": "high",
+    }
+    assert module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["qwen4"] == {"enable_thinking": False}
+
+
+@pytest.mark.parametrize(
+    ("handler_kwargs", "expected_effort"),
+    [
+        ({"enable_thinking": False, "reasoning_effort": "xhigh"}, "off"),
+        ({"enable_thinking": True, "reasoning_effort": "high"}, "high"),
+        ({"enable_thinking": True, "reasoning_effort": "low"}, "low"),
+        ({"enable_thinking": True, "reasoning_effort": "medium"}, "high"),
+        ({}, "off"),
+    ],
+)
+def test_qwen4_handler_kwargs_pass_one_template_effort_without_enable_thinking(
+    load_nodes_module, handler_kwargs, expected_effort
+):
+    module = load_nodes_module()
+
+    init_kwargs = module._chat_handler_init_kwargs(
+        "qwen4",
+        {**handler_kwargs, "image_min_tokens": 1024},
+    )
+
+    # The Qwen4 template raises on an enable_thinking/reasoning_effort conflict,
+    # so only the resolved effort reaches it.
+    assert init_kwargs == {
+        "chat_format": None,
+        "image_min_tokens": 1024,
+        "extra_template_arguments": {"reasoning_effort": expected_effort},
+    }
+
+
+def test_chat_handler_init_kwargs_leave_other_families_unchanged(load_nodes_module):
+    module = load_nodes_module()
+    handler_kwargs = {"enable_thinking": True, "image_min_tokens": 1024}
+
+    assert module._chat_handler_init_kwargs("qwen3.8", handler_kwargs) == handler_kwargs
+
+
 @pytest.mark.parametrize(
     ("model_name", "mmproj_name"),
     [
         ("Qwen-3.5-27B-Q4_K_M.gguf", "mmproj-Qwen-3.5-27B-f16.gguf"),
         ("Qwen-3.6-27B-Q4_K_M.gguf", "mmproj-Qwen-3_6-27B-f16.gguf"),
         ("Qwen3.8-27B-Q4_K_M.gguf", "mmproj-Qwen3.8-27B-f16.gguf"),
+        ("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", "mmproj-Qwen4-35B-A3B-BF16.gguf"),
     ],
 )
 def test_qwen3x_mmproj_auto_detection_uses_family_aliases(
@@ -547,3 +603,35 @@ def test_resolve_model_and_mmproj_raises_when_explicit_mmproj_is_missing(load_no
             "Gemma-4-test.gguf",
             "mmproj-gemma4.gguf",
         )
+
+
+def test_model_manager_loads_qwen4_vision_with_embedded_template_arguments(load_nodes_module, monkeypatch):
+    module = load_nodes_module()
+
+    class GenericHandler:
+        calls = []
+
+        def __init__(self, **kwargs):
+            self.calls.append(kwargs)
+
+    dummy_llama = _prepare_vision_manager_test(module, monkeypatch, GenericHandler)
+    monkeypatch.setattr(module, "chat_handler_factory_map", {"qwen4": object()})
+    monkeypatch.setattr(module, "chat_handler_map", {"qwen4": "GenericMTMDChatHandler"})
+    monkeypatch.setattr(module, "chat_handler_class_registry", {"GenericMTMDChatHandler": GenericHandler})
+    manager = module.GGUFModelManager()
+
+    manager.load_model(
+        model_path="C:/models/qwen4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+        mmproj_path="C:/models/qwen4/mmproj-Qwen4-35B-A3B-BF16.gguf",
+        n_ctx=1024,
+        n_gpu_layers=0,
+        chat_handler_overrides={"qwen4": {"enable_thinking": True, "reasoning_effort": "low"}},
+        vision_required=True,
+    )
+
+    call = GenericHandler.calls[0]
+    assert call["chat_format"] is None
+    assert call["extra_template_arguments"] == {"reasoning_effort": "low"}
+    assert call["image_min_tokens"] == 1024
+    assert "enable_thinking" not in call
+    assert dummy_llama.calls[0]["chat_format"] == "qwen4"

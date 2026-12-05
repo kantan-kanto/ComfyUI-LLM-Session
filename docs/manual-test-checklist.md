@@ -1,7 +1,7 @@
 # Manual ComfyUI Test Checklist
 
 - Status: Canonical
-- Last reviewed: 2026-07-11
+- Last reviewed: 2026-12-05
 - Update when: Manual ComfyUI validation scope, triage, or checklist steps change.
 - Use when: A change may affect ComfyUI UI wiring, real graph execution, model
   loading, backend behavior, or user-visible runtime behavior.
@@ -291,6 +291,8 @@ Optional checks:
 
 - [ ] Model-family-specific parameter behavior matches the change intent.
 - [ ] Unload model behavior still works when relevant.
+- [ ] For a split GGUF, only the `-00001-of-0000N` file is listed and selecting
+      it loads the whole model.
 
 Result:
 

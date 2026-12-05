@@ -1,7 +1,7 @@
 # Model-Specific Parameter Flow
 
 - Status: Canonical
-- Last reviewed: 2026-10-08
+- Last reviewed: 2026-12-05
 - Update when: Model-family maps or parameter precedence behavior changes.
 
 This document defines the implementation rules for model-family-specific
@@ -196,6 +196,19 @@ fixed value stays safe.
 Unsupported `image_max_tokens` is handled by the same targeted optional-kwarg
 fallback as `image_min_tokens`.
 
+### `reasoning_effort` (Qwen4)
+
+Qwen4 `reasoning_effort` is a chat-template argument. It sits in the Qwen4
+entries of `CHAT_HANDLER_KWARGS_MAP` and `TEXT_CHAT_BUILDER_CONFIG_MAP` with the
+default `high`, and Simple config writes validated values into the `qwen4`
+entries of both override maps. It is not the request-level `reasoning_effort`
+field, which belongs to Qwen3.8 only.
+
+`_qwen4_template_reasoning_effort()` resolves one effort from the family's
+`enable_thinking` and `reasoning_effort`: `off` when thinking is disabled,
+otherwise the configured effort. Both paths use it, so they never send the
+conflicting pair that the Qwen4 template rejects.
+
 ### Future Parameters
 
 For future parameters, first identify the runtime path:
@@ -233,6 +246,10 @@ Allowed compatibility behavior:
 - Prefer `mmproj_path` for new handlers.
 - Fall back to `clip_model_path` only when the TypeError clearly indicates
   `mmproj_path` is unsupported.
+- Translate family settings into constructor kwargs with
+  `_chat_handler_init_kwargs()` just before the handler is built. The model
+  signature still uses the untranslated family kwargs, so a changed setting
+  reloads the model.
 - Drop unsupported optional kwargs such as `enable_thinking`,
   `image_min_tokens`, or `image_max_tokens` only when the TypeError clearly
   identifies that kwarg.
@@ -360,6 +377,36 @@ kwarg. The service builds a transient effective system prompt for normal and
 retry generation and supplies the same value to the KV-state signature. The
 original system prompt remains in history, and summary generation does not add
 the reasoning instruction because summary thinking is forced off.
+
+### Qwen4
+
+Qwen4 normalizes to its own canonical `qwen4` family (`qwen4`, `qwen-4`,
+`qwen_4`). Vision mode uses `GenericMTMDChatHandler`, which renders the chat
+template embedded in the GGUF:
+
+```python
+CHAT_HANDLER_KWARGS_MAP["qwen4"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "high",
+    "image_min_tokens": 1024,
+}
+
+TEXT_CHAT_BUILDER_CONFIG_MAP["qwen4"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "high",
+}
+
+SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["qwen4"] = {
+    "enable_thinking": False,
+}
+```
+
+`_chat_handler_init_kwargs()` turns the handler entry into
+`chat_format=None`, `image_min_tokens`, and
+`extra_template_arguments={"reasoning_effort": <effort>}`. The text-only
+builder reproduces the same template: an effort-only system block, the messages,
+and `<think>` or `<think></think>` at the end. Summary generation forces the
+effort to `off`.
 
 ## Checklist For Adding A Model-Specific Parameter
 

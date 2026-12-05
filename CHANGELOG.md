@@ -7,6 +7,16 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 ## [Unreleased]
 
 - Added
+  - Added Qwen4 (for example Qwen4-35B-A3B) as its own model family. Model
+    files named `qwen4`, `qwen-4`, or `qwen_4` are detected, and a matching
+    `mmproj-Qwen4-*` file is found by Auto-detect. Vision uses the chat template
+    embedded in the GGUF through `GenericMTMDChatHandler`; text-only prompts
+    follow the same template.
+  - Thinking is off by default for Qwen4. When `enable_thinking` is on, the
+    reasoning effort is `high`; Simple JSON `qwen4.reasoning_effort` can set
+    `xhigh`, `high`, or `low`. Qwen4 does not use the Qwen3.8 setting.
+  - Added the Simple JSON `qwen4.official_sampling_override` option, which
+    applies Qwen's recommended thinking or non-thinking sampling values.
   - Added Simple JSON-only `advanced_backend_kwargs.n_batch` and
     `advanced_backend_kwargs.n_ubatch` for `LLM Session Chat (Simple)` and
     `LLM Dialogue Cycle (Simple)` to set the llama.cpp batch sizes at model
@@ -22,6 +32,9 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     `llama-cpp-python` rejects it.
 
 - Changed
+  - The model list shows only the first file of a split GGUF
+    (`-00001-of-0000N.gguf`). The other files stay in the folder and are loaded
+    by llama.cpp; selecting one of them used to fail.
   - Unsupported `advanced_backend_kwargs` keys now produce the same ignored-key
     warning as the other advanced sections when `log_level` is not `minimal`.
 

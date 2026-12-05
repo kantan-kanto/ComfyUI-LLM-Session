@@ -1,7 +1,7 @@
 # Advanced Simple Config Implementation Rules
 
 - Status: Canonical
-- Last reviewed: 2026-10-08
+- Last reviewed: 2026-12-05
 - Update when: Advanced Simple config support expands, validation rules change, or new advanced parameter categories are added.
 
 This document defines maintainer-facing implementation rules and review points
@@ -30,11 +30,18 @@ Implemented behavior:
   Qwen3.8 thinking is enabled.
 - Qwen3.8 is an independent config family and never falls back to the
   `qwen3.5` entry.
-- `qwen3.8.official_sampling_override` and
-  `gemma4.official_sampling_override` default to `false`. When enabled, the
+- `qwen4.reasoning_effort` accepts `xhigh`, `high`, or `low`. Valid values are
+  written to the `qwen4` chat-handler and text-builder overrides; invalid
+  values, including `off`, warn and are omitted, so the map default `high`
+  applies. The effort reaches the Qwen4 chat template only when Qwen4 thinking
+  is enabled; otherwise the template receives `off`. Qwen4 never reads the
+  `qwen3.8` entry.
+- `qwen3.8.official_sampling_override`, `qwen4.official_sampling_override`,
+  and `gemma4.official_sampling_override` default to `false`. When enabled, the
   selected model's documented recommendation is overlaid after model-family
   detection and before normal generation.
-- Qwen3.8 chooses its official profile from `enable_thinking`; Gemma 4 replaces
+- Qwen3.8 and Qwen4 choose their official profile from their own
+  `enable_thinking`; Gemma 4 replaces
   only the three parameters present in its documented recommendation.
 - Dialogue Cycle resolves official sampling independently for model A and model
   B. Summary generation and KV-cache prompt signatures are unchanged.

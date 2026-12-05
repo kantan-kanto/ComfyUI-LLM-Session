@@ -141,13 +141,25 @@ _IMAGE_MAX_PIXELS_MIN = 65536
 _IMAGE_MAX_PIXELS_MAX = 4194304
 _QWEN38_REASONING_EFFORT_DEFAULT = "medium"
 _QWEN38_REASONING_EFFORT_VALUES = {"xhigh", "medium", "low"}
-_OFFICIAL_SAMPLING_OVERRIDE_FAMILIES = ("qwen3.8", "gemma4")
+# Qwen4 thinking-on efforts. "off" is expressed as enable_thinking=false so the two
+# settings never conflict in the Qwen4 chat template.
+_QWEN4_REASONING_EFFORT_DEFAULT = "high"
+_QWEN4_REASONING_EFFORT_VALUES = {"xhigh", "high", "low"}
+_OFFICIAL_SAMPLING_OVERRIDE_FAMILIES = ("qwen3.8", "qwen4", "gemma4")
 _OFFICIAL_SAMPLING_PROFILES = {
     "qwen3.8-thinking": {
         "generation": {"temperature": 1.0, "top_p": 0.95, "repeat_penalty": 1.0},
         "advanced": {"top_k": 20, "min_p": 0.0, "present_penalty": 0.0},
     },
     "qwen3.8-non-thinking": {
+        "generation": {"temperature": 0.7, "top_p": 0.8, "repeat_penalty": 1.0},
+        "advanced": {"top_k": 20, "min_p": 0.0, "present_penalty": 1.5},
+    },
+    "qwen4-thinking": {
+        "generation": {"temperature": 1.0, "top_p": 0.95, "repeat_penalty": 1.0},
+        "advanced": {"top_k": 20, "min_p": 0.0, "present_penalty": 0.0},
+    },
+    "qwen4-non-thinking": {
         "generation": {"temperature": 0.7, "top_p": 0.8, "repeat_penalty": 1.0},
         "advanced": {"top_k": 20, "min_p": 0.0, "present_penalty": 1.5},
     },
@@ -416,6 +428,21 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
             _simple_config_log(
                 "Warning: Invalid qwen3.8.reasoning_effort; using medium. "
                 "Supported values: xhigh, medium, low.",
+                log_level_hint,
+            )
+
+    # Qwen4 effort is a chat-template argument, so it travels with the per-family
+    # overrides instead of the Qwen3.8 reasoning_effort field.
+    qwen4_overrides = config_obj.get("qwen4")
+    if isinstance(qwen4_overrides, dict) and "reasoning_effort" in qwen4_overrides:
+        requested_effort = str(qwen4_overrides.get("reasoning_effort") or "").strip().lower()
+        if requested_effort in _QWEN4_REASONING_EFFORT_VALUES:
+            chat_handler_overrides.setdefault("qwen4", {})["reasoning_effort"] = requested_effort
+            text_chat_builder_overrides.setdefault("qwen4", {})["reasoning_effort"] = requested_effort
+        else:
+            _simple_config_log(
+                f"Warning: Invalid qwen4.reasoning_effort; using {_QWEN4_REASONING_EFFORT_DEFAULT}. "
+                "Supported values: xhigh, high, low. Use qwen4.enable_thinking=false to turn thinking off.",
                 log_level_hint,
             )
 
@@ -721,6 +748,7 @@ chat_handler_map = {
     "qwen3-vl": "Qwen3VLChatHandler",
     "qwen3.5": "Qwen35ChatHandler",
     "qwen3.8": "Qwen35ChatHandler",
+    "qwen4": "GenericMTMDChatHandler",
     "step3-vl": "Step3VLChatHandler",
 }
 DECLARED_CHAT_HANDLER_MAP = dict(chat_handler_map)
@@ -754,6 +782,12 @@ CHAT_HANDLER_KWARGS_MAP = {
     "qwen3-vl": {"image_min_tokens": 1024},
     "qwen3.5": {"enable_thinking": False, "image_min_tokens": 1024},
     "qwen3.8": {"enable_thinking": False, "image_min_tokens": 1024},
+    # Translated into GenericMTMDChatHandler template arguments by _chat_handler_init_kwargs().
+    "qwen4": {
+        "enable_thinking": False,
+        "reasoning_effort": _QWEN4_REASONING_EFFORT_DEFAULT,
+        "image_min_tokens": 1024,
+    },
     "step3-vl": {},
 }
 OPTIONAL_CHAT_HANDLER_KWARGS = {
@@ -767,6 +801,7 @@ TEXT_CHAT_BUILDER_CONFIG_MAP = {
     "minicpm-v-4.6": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
+    "qwen4": {"enable_thinking": False, "reasoning_effort": _QWEN4_REASONING_EFFORT_DEFAULT},
 }
 
 SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP = {
@@ -774,6 +809,7 @@ SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP = {
     "minicpm-v-4.6": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
+    "qwen4": {"enable_thinking": False},
 }
 
 def _chat_formats_with_config_key(
@@ -904,6 +940,9 @@ normalized_chat_format_map = {
     "qwen38": "qwen3.8",
     "qwen-3.8": "qwen3.8",
     "qwen-3_8": "qwen3.8",
+    "qwen4": "qwen4",
+    "qwen-4": "qwen4",
+    "qwen_4": "qwen4",
     "step3-vl": "step3-vl",
     "step3vl": "step3-vl",
 }
@@ -942,7 +981,7 @@ def _apply_chat_handler_compat_aliases(
             available_handler_map[chat_format] = fallback_handler_name
             available_factory_map[chat_format] = _make_chat_handler_factory(
                 handler_cls,
-                handler_kwargs_map.get(chat_format, {}),
+                _chat_handler_init_kwargs(chat_format, handler_kwargs_map.get(chat_format, {})),
             )
             break
 
@@ -1015,6 +1054,39 @@ def _get_chat_handler_kwargs(
     return extra_kwargs
 
 
+def _qwen4_template_reasoning_effort(enable_thinking: Any, reasoning_effort: Any) -> str:
+    """Return the single Qwen4 template effort; "off" whenever thinking is disabled."""
+    if not bool(enable_thinking):
+        return "off"
+    effort = str(reasoning_effort or "").strip().lower()
+    if effort in _QWEN4_REASONING_EFFORT_VALUES:
+        return effort
+    return _QWEN4_REASONING_EFFORT_DEFAULT
+
+
+def _chat_handler_init_kwargs(chat_format: Optional[str], handler_kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """Translate per-family handler settings into constructor kwargs.
+
+    Qwen4 uses GenericMTMDChatHandler, which renders the GGUF-embedded template.
+    Its thinking settings are template arguments; only reasoning_effort is passed
+    because the template rejects a conflicting enable_thinking/reasoning_effort pair.
+    """
+    init_kwargs = dict(handler_kwargs or {})
+    if chat_format != "qwen4":
+        return init_kwargs
+    enable_thinking = init_kwargs.pop("enable_thinking", False)
+    reasoning_effort = init_kwargs.pop("reasoning_effort", None)
+    template_arguments = dict(init_kwargs.pop("extra_template_arguments", None) or {})
+    template_arguments["reasoning_effort"] = _qwen4_template_reasoning_effort(
+        enable_thinking,
+        reasoning_effort,
+    )
+    init_kwargs["extra_template_arguments"] = template_arguments
+    # GenericMTMDChatHandler requires chat_format; None selects the embedded template.
+    init_kwargs.setdefault("chat_format", None)
+    return init_kwargs
+
+
 def _get_text_chat_builder_config(
     chat_format: str,
     text_chat_builder_overrides: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -1047,14 +1119,14 @@ def _resolve_official_sampling_turn_kwargs(
     if not model_family or not bool((official_sampling_overrides or {}).get(model_family, False)):
         return resolved
 
-    if model_family == "qwen3.8":
+    if model_family in ("qwen3.8", "qwen4"):
         enable_thinking = bool(resolved.get("enable_thinking", False))
         chat_handler_overrides = resolved.get("chat_handler_overrides")
         if isinstance(chat_handler_overrides, dict):
             family_overrides = chat_handler_overrides.get(model_family)
             if isinstance(family_overrides, dict) and "enable_thinking" in family_overrides:
                 enable_thinking = bool(family_overrides.get("enable_thinking"))
-        profile_name = "qwen3.8-thinking" if enable_thinking else "qwen3.8-non-thinking"
+        profile_name = f"{model_family}-thinking" if enable_thinking else f"{model_family}-non-thinking"
     elif model_family == "gemma4":
         profile_name = "gemma4"
     else:
@@ -1170,7 +1242,7 @@ def _load_available_chat_handlers(
 
         for chat_format in chat_formats:
             available_handler_map[chat_format] = handler_name
-            extra_kwargs = handler_kwargs_map.get(chat_format, {})
+            extra_kwargs = _chat_handler_init_kwargs(chat_format, handler_kwargs_map.get(chat_format, {}))
             available_factory_map[chat_format] = _make_chat_handler_factory(
                 handler_cls,
                 extra_kwargs,
@@ -1281,6 +1353,15 @@ _LOG_LEVEL_OPTIONS = list(LOG_LEVEL_OPTIONS)
 _PERSISTENT_CACHE_OPTIONS = list(PERSISTENT_CACHE_OPTIONS)
 _RUNTIME_CACHE_OPTIONS = list(RUNTIME_CACHE_OPTIONS)
 
+_GGUF_SPLIT_NAME_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+
+
+def _is_secondary_gguf_split(filename: str) -> bool:
+    """True for shards 2..N of a split GGUF; llama.cpp loads them from shard 1."""
+    match = _GGUF_SPLIT_NAME_RE.search(filename)
+    return bool(match) and int(match.group(1)) != 1
+
+
 def _list_gguf_recursive(models_dir: str) -> tuple[list[str], list[str]]:
     """
     models_dir 配下を再帰的に探索し、.gguf を相対パスで返す。
@@ -1302,7 +1383,7 @@ def _list_gguf_recursive(models_dir: str) -> tuple[list[str], list[str]]:
         rel = p.relative_to(base).as_posix()  # サブフォルダを含む相対パス
         if p.name.lower().startswith("mmproj"):
             mmprojs.append(rel)
-        else:
+        elif not _is_secondary_gguf_split(p.name):
             models.append(rel)
 
     models.sort(key=str.lower)
@@ -1979,6 +2060,30 @@ def _build_qwen35_text_prompt(messages: List[Dict[str, Any]], config: dict[str, 
     return prompt, ["<|im_end|>", "<|endoftext|>"]
 
 
+def _build_qwen4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
+    """Mirror the Qwen4 GGUF template: an effort-only system block, then the messages."""
+    effort = _qwen4_template_reasoning_effort(
+        config.get("enable_thinking", False),
+        config.get("reasoning_effort"),
+    )
+    prompt = f"<|im_start|>system\nReasoning effort is set to {effort}.<|im_end|>\n"
+
+    for message in messages:
+        role = str((message or {}).get("role") or "")
+        content = _message_content_to_text((message or {}).get("content"))
+        if role in {"system", "user"}:
+            prompt += f"<|im_start|>{role}\n{content}<|im_end|>\n"
+            continue
+        if role == "assistant":
+            # History keeps answers without reasoning, so the reasoning block is empty.
+            prompt += f"<|im_start|>assistant\n<think></think>{content.strip()}<|im_end|>\n"
+
+    prompt += "<|im_start|>assistant\n<think>"
+    if effort == "off":
+        prompt += "</think>"
+    return prompt, ["<|im_end|>", "<|endoftext|>"]
+
+
 def _build_gemma4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
     system_parts: List[str] = []
     turns: List[tuple[str, str]] = []
@@ -2060,6 +2165,15 @@ def _build_text_chat_request(
     )
     if model_family in {"qwen3.5", "qwen3.8"}:
         prompt, stop = _build_qwen35_text_prompt(messages, config)
+        return {
+            "mode": "completion",
+            "model_family": model_family,
+            "prompt": prompt,
+            "stop": stop,
+            "config": config,
+        }
+    if model_family == "qwen4":
+        prompt, stop = _build_qwen4_text_prompt(messages, config)
         return {
             "mode": "completion",
             "model_family": model_family,
@@ -2765,7 +2879,7 @@ class GGUFModelManager:
                         chat_handler = _instantiate_chat_handler(
                             handler_cls,
                             mmproj_path,
-                            active_chat_handler_kwargs,
+                            _chat_handler_init_kwargs(model_family, active_chat_handler_kwargs),
                         )
                         chat_format = model_family
                         use_vision = True
