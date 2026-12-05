@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.7.1] - 2026-12-06
 
 - Fixed
   - `runtime_cache=KV_cache` reuses saved state again. A check that compared
