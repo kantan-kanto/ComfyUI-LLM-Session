@@ -1158,6 +1158,41 @@ def _build_effective_system_prompt(
     return "\n\n".join(part for part in (instruction, original_prompt) if part)
 
 
+def _resolve_recorded_reasoning_effort(
+    *,
+    model_path: str,
+    mmproj_path: Optional[str],
+    media_used: bool,
+    reasoning_effort: Optional[str],
+    chat_handler_overrides: Optional[Dict[str, Dict[str, Any]]],
+    text_chat_builder_overrides: Optional[Dict[str, Dict[str, Any]]],
+) -> Optional[str]:
+    """Return the reasoning effort to save in turn history, or None if the model has none.
+
+    Qwen3.8 keeps its configured value. Qwen4 records the effort its chat template
+    received, read from the same settings as the prompt path that ran: chat
+    handler kwargs for Vision, text-builder config otherwise.
+    """
+    model_family = _detect_model_family(model_path or "")
+    if model_family == "qwen3.8":
+        return str(reasoning_effort or _QWEN38_REASONING_EFFORT_DEFAULT)
+    if model_family != "qwen4":
+        return None
+
+    uses_chat_handler = bool(media_used) or mmproj_path not in (None, "", _MMPROJ_NOT_REQUIRED)
+    if uses_chat_handler:
+        config = _get_chat_handler_kwargs(model_family, chat_handler_overrides=chat_handler_overrides)
+    else:
+        config = _get_text_chat_builder_config(
+            model_family,
+            text_chat_builder_overrides=text_chat_builder_overrides,
+        )
+    return _qwen4_template_reasoning_effort(
+        config.get("enable_thinking", False),
+        config.get("reasoning_effort"),
+    )
+
+
 def _detect_gemma4_variant(model_path: str) -> Optional[str]:
     model_name_lower = os.path.basename(model_path).lower()
     compact_name = re.sub(r"[^a-z0-9]+", "", model_name_lower)
@@ -3942,6 +3977,7 @@ def _build_turn_execution_dependencies(
         "build_chat_messages": build_chat_messages,
         "build_text_chat_request": _build_text_chat_request,
         "build_effective_system_prompt": _build_effective_system_prompt,
+        "resolve_recorded_reasoning_effort": _resolve_recorded_reasoning_effort,
         "build_kv_state_signature": build_kv_state_signature,
         "try_restore_kv_state": try_restore_kv_state,
         "is_state_data_mismatch_error": _is_state_data_mismatch_error,

@@ -217,3 +217,58 @@ def test_persist_history_requires_dependencies() -> None:
             model_path="model.gguf",
             mmproj_path=None,
         )
+
+
+def _persist_with_resolver(resolved_effort, resolver_calls, **request_overrides):
+    deps = _deps()
+    deps["resolve_recorded_reasoning_effort"] = lambda **kwargs: (
+        resolver_calls.append(kwargs) or resolved_effort
+    )
+    return HistoryPersistenceService().persist_history_and_summary(
+        request=_request(**request_overrides),
+        deps=deps,
+        history={"turns": []},
+        assistant_text="answer",
+        generation_result=_generation_result(),
+        llm=object(),
+        hist_path="history.json",
+        model_path="gemma-4-31b.gguf",
+        mmproj_path=None,
+    )
+
+
+def test_persist_history_omits_reasoning_effort_when_model_does_not_use_one() -> None:
+    resolver_calls = []
+
+    result = _persist_with_resolver(None, resolver_calls, reasoning_effort="medium")
+
+    assert "reasoning_effort" not in result.history["turns"][0]["params"]
+    assert resolver_calls[0]["model_path"] == "gemma-4-31b.gguf"
+    assert resolver_calls[0]["reasoning_effort"] == "medium"
+
+
+def test_persist_history_records_reasoning_effort_returned_by_resolver() -> None:
+    resolver_calls = []
+    handler_overrides = {"qwen4": {"enable_thinking": True}}
+    builder_overrides = {"qwen4": {"enable_thinking": False}}
+
+    result = _persist_with_resolver(
+        "high",
+        resolver_calls,
+        media=FakeImageBatch(),
+        reasoning_effort="medium",
+        chat_handler_overrides=handler_overrides,
+        text_chat_builder_overrides=builder_overrides,
+    )
+
+    assert result.history["turns"][0]["params"]["reasoning_effort"] == "high"
+    assert resolver_calls == [
+        {
+            "model_path": "gemma-4-31b.gguf",
+            "mmproj_path": None,
+            "media_used": True,
+            "reasoning_effort": "medium",
+            "chat_handler_overrides": handler_overrides,
+            "text_chat_builder_overrides": builder_overrides,
+        }
+    ]

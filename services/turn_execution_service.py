@@ -48,6 +48,7 @@ class TurnExecutionDependencies(TypedDict):
     build_chat_messages: Callable[..., List[Dict[str, Any]]]
     build_text_chat_request: Callable[..., Optional[Dict[str, Any]]]
     build_effective_system_prompt: Callable[..., str]
+    resolve_recorded_reasoning_effort: Callable[..., Optional[str]]
     build_kv_state_signature: Callable[..., str]
     try_restore_kv_state: Callable[..., None]
     is_state_data_mismatch_error: Callable[[Exception], bool]

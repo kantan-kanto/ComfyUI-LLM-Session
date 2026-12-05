@@ -49,6 +49,32 @@ class HistoryPersistenceService:
             "audio_format": "wav" if audio_used else "",
         }
 
+    def _recorded_reasoning_effort(
+        self,
+        *,
+        request: Any,
+        deps: Mapping[str, Any],
+        model_path: str,
+        mmproj_path: Optional[str],
+    ) -> Optional[str]:
+        """Return the reasoning effort the model used, or None when it uses none.
+
+        The model-family rules live in the node layer and arrive as an injected
+        resolver. Callers that do not inject one keep the request value.
+        """
+        resolve = deps.get("resolve_recorded_reasoning_effort")
+        if not callable(resolve):
+            return str(getattr(request, "reasoning_effort", "medium") or "medium")
+        effort = resolve(
+            model_path=model_path,
+            mmproj_path=mmproj_path,
+            media_used=getattr(request, "media", None) is not None,
+            reasoning_effort=getattr(request, "reasoning_effort", None),
+            chat_handler_overrides=getattr(request, "chat_handler_overrides", None),
+            text_chat_builder_overrides=getattr(request, "text_chat_builder_overrides", None),
+        )
+        return str(effort) if effort else None
+
     def persist_history_and_summary(
         self,
         *,
@@ -74,8 +100,15 @@ class HistoryPersistenceService:
             "dynamic_max_tokens": bool(request.dynamic_max_tokens),
             "max_tokens_used": int(generation_result.gen_tokens),
             "turns_limit_used": int(generation_result.turns_limit) if generation_result.turns_limit is not None else None,
-            "reasoning_effort": str(getattr(request, "reasoning_effort", "medium") or "medium"),
         }
+        reasoning_effort = self._recorded_reasoning_effort(
+            request=request,
+            deps=deps,
+            model_path=model_path,
+            mmproj_path=mmproj_path,
+        )
+        if reasoning_effort:
+            turn_params["reasoning_effort"] = reasoning_effort
         official_sampling_profile = str(
             getattr(request, "official_sampling_profile", "") or ""
         )

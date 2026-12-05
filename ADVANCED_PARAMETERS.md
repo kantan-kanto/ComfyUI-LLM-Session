@@ -303,6 +303,10 @@ Saved turn parameters contain the effective sampling values and an
 `qwen3.8-non-thinking`, `qwen4-thinking`, `qwen4-non-thinking`, or `gemma4`. The override does not change the KV-cache
 prompt signature.
 
+Saved turn parameters also contain `reasoning_effort` for models that use one:
+the configured value for Qwen3.8, and the effort the chat template received for
+Qwen4 (`off` when thinking is disabled). Other models do not record it.
+
 ### Other Advanced Parameters
 
 Unsupported parameters such as `typical_p`, the Mirostat fields, and the

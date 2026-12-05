@@ -32,6 +32,10 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     `llama-cpp-python` rejects it.
 
 - Changed
+  - Turn history now records `params.reasoning_effort` only for models that use
+    one: the configured value for Qwen3.8, and the effort actually used for
+    Qwen4 (`off` when thinking is disabled). Other models no longer save the
+    unused Qwen3.8 value.
   - The model list shows only the first file of a split GGUF
     (`-00001-of-0000N.gguf`). The other files stay in the folder and are loaded
     by llama.cpp; selecting one of them used to fail.

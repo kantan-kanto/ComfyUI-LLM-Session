@@ -13,7 +13,6 @@ regression context remain easy to follow. To find active work, check the
 - [KV_cache load fails after llama-cpp-python update](#kv_cache-load-fails-after-llama-cpp-python-update)
 - [Summary updated_at can be newer than history meta saved_at](#summary-updated_at-can-be-newer-than-history-meta-saved_at)
 - [Gemma4 text-only output can enter channel/thought token sequences](#gemma4-text-only-output-can-enter-channelthought-token-sequences)
-- [Turn history records the Qwen3.8 reasoning_effort for every model](#turn-history-records-the-qwen38-reasoning_effort-for-every-model)
 - [Qwen4 reasoning effort is not part of the KV-state signature](#qwen4-reasoning-effort-is-not-part-of-the-kv-state-signature)
 
 ## Status Legend
@@ -109,13 +108,14 @@ regression context remain easy to follow. To find active work, check the
 - Regression status: Not covered yet.
 
 ## Turn history records the Qwen3.8 reasoning_effort for every model
-- Status: Open
+- Status: Resolved (2026-12-05)
 - First recorded: 2026-12-05
 - Scope: `LLM Session Chat` / `LLM Dialogue Cycle` turn history `params`
 - Symptom: Every saved turn has `params.reasoning_effort`, filled from the Qwen3.8 setting (default `medium`), even when the model is not Qwen3.8 and the value was never sent toward the runtime. For Qwen4 the recorded value is not the effort Qwen4 used; Qwen4 effort comes from the `qwen4` entries of the chat-handler and text-builder overrides.
 - Impact: Low. Generation is unaffected; only the saved metadata is misleading.
 - Notes: Found while adding Qwen4. Not fixed there because recording the field only for Qwen3.8, or recording the Qwen4 effort, changes history output for existing models.
-- Regression status: Not covered yet.
+- Resolution: `HistoryPersistenceService` asks the injected `resolve_recorded_reasoning_effort` (`_resolve_recorded_reasoning_effort` in `llm_session_nodes.py`) which effort the model used. Qwen3.8 keeps its configured value, Qwen4 records the effort its chat template received (`off` when thinking is disabled), and other models no longer have the key.
+- Regression status: Covered by `tests/services/test_history_persistence_service.py` and `test_recorded_reasoning_effort_matches_the_effort_the_model_used` in `tests/test_model_specific_parameter_flow.py`.
 
 ## Qwen4 reasoning effort is not part of the KV-state signature
 - Status: Open
@@ -124,6 +124,7 @@ regression context remain easy to follow. To find active work, check the
 - Symptom: The Qwen4 text-only prompt begins with `Reasoning effort is set to <effort>.`, but the KV-state signature is built from the system prompt and history only. After changing Qwen4 `enable_thinking` or `reasoning_effort`, a saved state can be restored for a prompt whose first tokens differ.
 - Impact: Unknown. llama-cpp-python compares the restored tokens with the new prompt and evaluates again from the first difference, so output should not be wrong, but the restore gains nothing. Qwen4 is a hybrid recurrent/attention model and KV-state restore has not been tested with it at all.
 - Notes: Qwen3.8 does not have this gap because its effort is part of the effective system prompt that the signature uses. Fixing it means adding the Qwen4 effort to the signature input in the KV-state service.
+- Planned handling: Fix together with [KV_cache load fails after llama-cpp-python update](#kv_cache-load-fails-after-llama-cpp-python-update). KV-state restore does not work at all yet, so a signature change could not be verified in a real run, and that investigation may change what the signature contains. A proposed fix is an optional signature input that is set only for Qwen4, so signatures of other models stay unchanged.
 - Regression status: Not covered yet.
 
 ## Potential Refactoring Candidates (Not Confirmed Bugs)

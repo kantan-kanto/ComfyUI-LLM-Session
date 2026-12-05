@@ -316,3 +316,57 @@ def test_minicpm_v46_summary_forced_override_wins_over_request_override(load_nod
     assert request is not None
     assert request["config"]["enable_thinking"] is False
     assert request["prompt"].endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
+
+
+@pytest.mark.parametrize(
+    ("model_path", "mmproj_path", "media_used", "expected"),
+    [
+        # Qwen3.8 keeps recording its configured value.
+        ("C:/models/Qwen3.8-27B.gguf", None, False, "low"),
+        # Families without a reasoning effort record nothing.
+        ("C:/models/gemma-4-31b.gguf", None, False, None),
+        ("C:/models/Qwen3.5-27B.gguf", None, False, None),
+        # Qwen4 text-only turns use the text-builder settings.
+        (_QWEN4_MODEL_PATH, None, False, "off"),
+        (_QWEN4_MODEL_PATH, "(Not required)", False, "off"),
+        # Qwen4 Vision turns use the chat-handler settings.
+        (_QWEN4_MODEL_PATH, None, True, "xhigh"),
+        (_QWEN4_MODEL_PATH, "C:/models/LLM/qwen4/mmproj-Qwen4-35B-A3B-BF16.gguf", False, "xhigh"),
+    ],
+)
+def test_recorded_reasoning_effort_matches_the_effort_the_model_used(
+    load_nodes_module, model_path, mmproj_path, media_used, expected
+):
+    module = load_nodes_module()
+
+    recorded = module._resolve_recorded_reasoning_effort(
+        model_path=model_path,
+        mmproj_path=mmproj_path,
+        media_used=media_used,
+        reasoning_effort="low",
+        chat_handler_overrides={"qwen4": {"enable_thinking": True, "reasoning_effort": "xhigh"}},
+        text_chat_builder_overrides={"qwen4": {"enable_thinking": False, "reasoning_effort": "xhigh"}},
+    )
+
+    assert recorded == expected
+
+
+def test_recorded_qwen4_reasoning_effort_defaults_to_off_without_overrides(load_nodes_module):
+    module = load_nodes_module()
+
+    assert module._resolve_recorded_reasoning_effort(
+        model_path=_QWEN4_MODEL_PATH,
+        mmproj_path=None,
+        media_used=False,
+        reasoning_effort="medium",
+        chat_handler_overrides=None,
+        text_chat_builder_overrides=None,
+    ) == "off"
+
+
+def test_turn_execution_dependencies_inject_recorded_reasoning_effort_resolver(load_nodes_module):
+    module = load_nodes_module()
+
+    deps = module._build_turn_execution_dependencies()
+
+    assert deps["resolve_recorded_reasoning_effort"] is module._resolve_recorded_reasoning_effort
