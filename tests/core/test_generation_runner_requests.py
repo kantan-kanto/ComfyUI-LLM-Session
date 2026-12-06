@@ -186,3 +186,23 @@ def test_dynamic_max_tokens_subtracts_safety_margin(
     )
 
     assert sent["max_tokens"] == expected_max_tokens
+
+
+def test_typeerror_naming_an_advanced_kwarg_without_unexpected_keyword_keeps_it() -> None:
+    sent = []
+
+    def execute(kwargs):
+        sent.append(dict(kwargs))
+        if len(sent) == 1:
+            raise TypeError("top_k must be an int")
+        return "ok"
+
+    result = generation_runner.run_with_typeerror_fallback(
+        execute_with_kwargs=execute,
+        completion_kwargs={"top_k": 40},
+        retry_kwargs_with_repeat_last_n_fallback=lambda kwargs, _n: dict(kwargs),
+        repeat_last_n=0,
+    )
+
+    assert result == "ok"
+    assert sent == [{"top_k": 40}, {"top_k": 40}]
