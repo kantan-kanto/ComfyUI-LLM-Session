@@ -15,6 +15,9 @@ if str(ROOT) not in sys.path:
 SERVICES_TESTS = ROOT / "tests" / "services"
 if str(SERVICES_TESTS) not in sys.path:
     sys.path.insert(0, str(SERVICES_TESTS))
+CORE_TESTS = ROOT / "tests" / "core"
+if str(CORE_TESTS) not in sys.path:
+    sys.path.insert(0, str(CORE_TESTS))
 
 if "folder_paths" not in sys.modules:
     sys.modules["folder_paths"] = types.SimpleNamespace(
