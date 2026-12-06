@@ -28,6 +28,19 @@ only that file. This file holds how to work here and is read only by Claude.
   is set. When they apply (see `docs/testing-rules.md`), set it to
   `C:\ComfyUI\models\LLM\gemma-4-E2B-it-heretic-Q8_K_XL.gguf;C:\ComfyUI\models\LLM\System One\Qwen3.5-9B-Q8_0.gguf`.
   They take about 2 minutes on CPU.
+- Mutation testing uses fermut (see "Mutation Testing" in
+  `docs/testing-rules.md`). With the DLL `PATH` above, run it from the
+  repository root, one source root per run:
+
+  ```powershell
+  $fermut = 'C:\ComfyUI\comfyui_venv_sycl\Scripts\fermut.exe'
+  $python = 'C:\ComfyUI\comfyui_venv_sycl\Scripts\python.exe'
+  & $fermut run core --python $python --diff-only HEAD
+  & $fermut run services --python $python --diff-only HEAD
+  ```
+
+  Drop `--diff-only HEAD` for a full run before a release. Report the
+  survivors that need a test; do not add tests only to raise the score.
 
 ## Before Committing and Pushing
 

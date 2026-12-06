@@ -1,0 +1,8 @@
+# Mutation testing with fermut; see docs/testing-rules.md (Mutation Testing).
+# One source root per run: `fermut run core`, then `fermut run services`.
+source_root = "core"
+tests = "tests"
+runner = "pytest"
+ty_filter = true
+timeout = 60
+pytest_args = ["-m", "not real_model", "-p", "no:cacheprovider"]

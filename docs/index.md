@@ -1,7 +1,7 @@
 # Documentation Index
 
 - Status: Canonical
-- Last reviewed: 2026-07-05
+- Last reviewed: 2026-12-06
 - Update when: Files are added to or removed from `docs/`, or document roles change.
 
 This directory contains architecture notes, implementation rules, and historical
@@ -32,7 +32,8 @@ truth before changing code or documentation.
 - [`model-specific-parameter-flow.md`](model-specific-parameter-flow.md) -
   Model-family parameter precedence and update checklist.
 - [`testing-rules.md`](testing-rules.md) - Repository-wide test placement,
-  fixture, parametrization, and regression-test rules.
+  fixture, parametrization, regression-test, real-model and mutation-testing
+  rules.
 
 ## Historical Records
 

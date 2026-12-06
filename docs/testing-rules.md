@@ -2,8 +2,8 @@
 
 - Status: Canonical
 - Last reviewed: 2026-12-06
-- Update when: Test structure, coverage expectations, fixture policy, or
-  regression-test rules change.
+- Update when: Test structure, coverage expectations, fixture policy,
+  regression-test rules, real-model tests or mutation testing change.
 
 This document defines repository-wide testing rules for ComfyUI-LLM-Session.
 Use it together with domain-specific test requirements in documents such as
@@ -160,6 +160,40 @@ and check that the backend still behaves that way.
 
 Current coverage: `tests/core/test_kv_state_real_model.py` checks the
 assumptions behind KV-state prefix save and restore.
+
+## Mutation Testing
+
+Mutation testing changes the source in small ways, one change (mutant) at a
+time, and runs the tests against each mutant. A mutant the tests still pass on
+(a survivor) can point to behavior no test checks. Use it to find missing tests,
+not as a score to raise.
+
+1. The tool is [fermut](https://github.com/KovantAI/fermut), configured in
+   `fermut.toml` and listed in `requirements-dev.txt`. Its cache, `.fermut/`,
+   is not committed. `fermut.toml` excludes `real_model` tests, which would
+   load models once per mutant.
+2. Run it on `core/` and `services/`, one source root per run. Skip
+   `llm_session_nodes.py` and `infra/` for now: they depend on ComfyUI and on
+   files on disk, so mutants there are slow to run and survivors are hard to
+   judge.
+3. After changing decision logic in `core/` or `services/`, run it on the lines
+   the change touched, with `--diff-only HEAD`, before committing. Before a
+   release, run it on all of `core/` and `services/`.
+4. Sort each survivor into one of these:
+   - it changes only log text or a log level: ignore it;
+   - it does not change behavior (an equivalent mutant), such as renaming a key
+     inside a value that is only hashed: ignore it;
+   - it changes behavior no test checks: add a test named for that behavior,
+     such as `test_common_prefix_len_stops_at_first_mismatch`;
+   - catching it would need a test that fixes an implementation detail, such as
+     comparing strings by identity: do not add the test.
+5. Do not skip string mutations for the whole project. Choice labels and
+   sentinel strings that saved workflows depend on are strings, and string
+   mutations check that tests pin them.
+6. fermut cannot fork a prepared test process on Windows, so each mutant starts
+   pytest anew; it still runs workers in parallel.
+7. `fermut suggest` and `fermut autofix` send source code to an external API.
+   Use them only when the user agrees for that run.
 
 ## Checklist
 

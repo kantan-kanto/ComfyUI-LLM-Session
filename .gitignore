@@ -56,3 +56,6 @@ experiments/
 
 # jev-lint verdict cache
 .jev-lint/
+
+# fermut mutation-testing cache
+.fermut/

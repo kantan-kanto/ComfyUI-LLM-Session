@@ -3,4 +3,4 @@
 -r requirements.txt
 
 pytest>=8.0
-
+fermut>=0.9.1
