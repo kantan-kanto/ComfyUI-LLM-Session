@@ -235,6 +235,25 @@ def test_restore_state_skips_prefix_save_when_prompts_share_no_prefix() -> None:
     assert service.prefix_state_saved is False
 
 
+def test_restore_state_saves_a_one_token_shared_prefix() -> None:
+    save_calls, prefill_calls = [], []
+    deps = kv_prefix_deps(restore_calls=[], save_calls=save_calls, prefill_calls=prefill_calls)
+    deps["stable_prefix_len"] = lambda _prompt, _continuation: 1
+    service = KvStateService()
+
+    _restore(
+        service,
+        deps,
+        request=kv_request(text_chat_builder_overrides=None),
+        messages=_MESSAGES,
+        text_chat_request={"prompt": "SUG"},
+    )
+
+    assert [n for _tokens, n in prefill_calls] == [1]
+    assert len(save_calls) == 1
+    assert service.prefix_state_saved is True
+
+
 class GenerateOnlyLLM:
     def generate(self, tokens):
         yield 0
