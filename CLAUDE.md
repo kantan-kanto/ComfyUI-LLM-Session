@@ -39,7 +39,9 @@ only that file. This file holds how to work here and is read only by Claude.
   & $fermut run services --python $python --diff-only HEAD
   ```
 
-  Drop `--diff-only HEAD` for a full run before a release. Report the
+  Drop `--diff-only HEAD` for a full run before a release, on each source root
+  that changed since the previous release tag (see item 3 of "Mutation
+  Testing" in `docs/testing-rules.md` for when to skip one). Report the
   survivors that need a test; do not add tests only to raise the score.
 
 ## Before Committing and Pushing

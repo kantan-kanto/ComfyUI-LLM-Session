@@ -1,7 +1,7 @@
 # Testing Rules
 
 - Status: Canonical
-- Last reviewed: 2026-12-06
+- Last reviewed: 2026-12-11
 - Update when: Test structure, coverage expectations, fixture policy,
   regression-test rules, real-model tests or mutation testing change.
 
@@ -178,7 +178,11 @@ not as a score to raise.
    judge.
 3. After changing decision logic in `core/` or `services/`, run it on the lines
    the change touched, with `--diff-only HEAD`, before committing. Before a
-   release, run it on all of `core/` and `services/`.
+   release, run it on all of each source root whose files changed since the
+   previous release tag
+   (`git diff --name-only <previous tag>..HEAD -- core services`). Skip a root
+   that did not change, unless the release removes or rewrites tests for it,
+   and say in the release report which roots were skipped and why.
 4. Sort each survivor into one of these:
    - it changes only log text or a log level: ignore it;
    - it does not change behavior (an equivalent mutant), such as renaming a key
