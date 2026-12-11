@@ -4,6 +4,15 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Fixed
+  - LLM Session Chat and LLM Session Chat (Simple) no longer stop with
+    `got an unexpected keyword argument` when another frontend extension adds
+    its own value to every node (for example `speak_and_recognation`). Such
+    values are ignored and their names are logged. This failure began in
+    1.5.0. (#22)
+
 ## [1.7.1] - 2026-12-06
 
 - Fixed

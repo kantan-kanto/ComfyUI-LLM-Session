@@ -22,6 +22,7 @@ import re
 import shutil
 import folder_paths
 import hashlib
+import inspect
 import traceback
 from importlib import import_module
 
@@ -5364,6 +5365,30 @@ class UnloadLLMModelNode:
         return (trigger,)
 
 
+def _drop_unknown_chat_stream_inputs(
+    chat_stream: Callable[..., Any],
+    inputs: Dict[str, Any],
+    node_name: str,
+) -> Dict[str, Any]:
+    """Keep only the inputs ``chat_stream`` accepts.
+
+    The V3 adapters set ``accept_all_inputs`` so legacy ``media``/``image`` links
+    from saved workflows still arrive. ComfyUI then also passes values that other
+    frontend extensions add to every node (such as ``speak_and_recognation``),
+    which ``chat_stream`` does not take.
+    """
+    parameters = inspect.signature(chat_stream).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+        return dict(inputs)
+    accepted = {key: value for key, value in inputs.items() if key in parameters}
+    dropped = sorted(key for key in inputs if key not in parameters)
+    if dropped:
+        get_module_logger(node_name)(
+            f"[{node_name}] Ignoring inputs this node does not define: {', '.join(dropped)}"
+        )
+    return accepted
+
+
 if _COMFY_V3_AUTOGROW_AVAILABLE:
     class LLMSessionChatV3Adapter(_comfy_io.ComfyNode):
         @classmethod
@@ -5391,7 +5416,9 @@ if _COMFY_V3_AUTOGROW_AVAILABLE:
                 media=media,
                 image=image,
             )
-            result = LLMSessionChatNode().chat_stream(media=resolved_media, **kwargs)
+            chat_stream = LLMSessionChatNode().chat_stream
+            kwargs = _drop_unknown_chat_stream_inputs(chat_stream, kwargs, "LLM Session Chat")
+            result = chat_stream(media=resolved_media, **kwargs)
             return _comfy_io.NodeOutput(*result)
 
 
@@ -5421,7 +5448,11 @@ if _COMFY_V3_AUTOGROW_AVAILABLE:
                 media=media,
                 image=image,
             )
-            result = LLMSessionChatSimpleNode().chat_stream(media=resolved_media, **kwargs)
+            chat_stream = LLMSessionChatSimpleNode().chat_stream
+            kwargs = _drop_unknown_chat_stream_inputs(
+                chat_stream, kwargs, "LLM Session Chat (Simple)"
+            )
+            result = chat_stream(media=resolved_media, **kwargs)
             return _comfy_io.NodeOutput(*result)
 else:
     LLMSessionChatV3Adapter = None

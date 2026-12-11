@@ -4,6 +4,8 @@ import sys
 import types
 from dataclasses import dataclass
 
+import pytest
+
 
 @dataclass
 class _Record:
@@ -143,3 +145,105 @@ def test_v3_adapter_prefers_autogrow_media_over_legacy_media(
     )
 
     assert captured["media"] == (first, second)
+
+
+def _install_fake_comfy_api(monkeypatch):
+    fake_io = _fake_comfy_io()
+    comfy_api_module = types.ModuleType("comfy_api")
+    comfy_latest_module = types.ModuleType("comfy_api.latest")
+    comfy_latest_module.io = fake_io
+    comfy_api_module.latest = comfy_latest_module
+    monkeypatch.setitem(sys.modules, "comfy_api", comfy_api_module)
+    monkeypatch.setitem(sys.modules, "comfy_api.latest", comfy_latest_module)
+
+
+@pytest.mark.parametrize(
+    ("node_class_name", "adapter_name"),
+    [
+        ("LLMSessionChatNode", "LLMSessionChatV3Adapter"),
+        ("LLMSessionChatSimpleNode", "LLMSessionChatSimpleV3Adapter"),
+    ],
+)
+def test_v3_adapter_ignores_inputs_added_by_other_frontend_extensions(
+    load_nodes_module,
+    monkeypatch,
+    capsys,
+    node_class_name,
+    adapter_name,
+):
+    _install_fake_comfy_api(monkeypatch)
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    captured = {}
+
+    def strict_chat_stream(self, user_text, media=None):
+        captured["user_text"] = user_text
+        captured["media"] = media
+        return ("ok",)
+
+    monkeypatch.setattr(getattr(module, node_class_name), "chat_stream", strict_chat_stream)
+
+    output = getattr(module, adapter_name).execute(
+        user_text="hello",
+        speak_and_recognation={"value": True},
+    )
+
+    assert output.values == ("ok",)
+    assert captured == {"user_text": "hello", "media": None}
+    assert "speak_and_recognation" in capsys.readouterr().out
+
+
+def test_drop_unknown_chat_stream_inputs_keeps_every_real_session_chat_input(
+    load_nodes_module,
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    for node_class, input_types in (
+        (module.LLMSessionChatNode, module._input_types_session_chat()),
+        (module.LLMSessionChatSimpleNode, module._input_types_session_chat_simple()),
+    ):
+        declared = {
+            name: object()
+            for category in ("required", "optional")
+            for name in input_types.get(category, {})
+            if name != "media"
+        }
+        inputs = dict(declared, speak_and_recognation={"value": True})
+
+        kept = module._drop_unknown_chat_stream_inputs(
+            node_class().chat_stream, inputs, "test"
+        )
+
+        assert kept == declared
+
+
+@pytest.mark.parametrize("legacy_input_name", ["image", "media"])
+@pytest.mark.parametrize(
+    ("node_class_name", "adapter_name"),
+    [
+        ("LLMSessionChatNode", "LLMSessionChatV3Adapter"),
+        ("LLMSessionChatSimpleNode", "LLMSessionChatSimpleV3Adapter"),
+    ],
+)
+def test_v3_adapter_passes_legacy_media_input_when_autogrow_media_is_absent(
+    load_nodes_module,
+    monkeypatch,
+    node_class_name,
+    adapter_name,
+    legacy_input_name,
+):
+    _install_fake_comfy_api(monkeypatch)
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    captured = {}
+
+    def strict_chat_stream(self, user_text, media=None):
+        captured["media"] = media
+        return ("ok",)
+
+    monkeypatch.setattr(getattr(module, node_class_name), "chat_stream", strict_chat_stream)
+    legacy_media = object()
+
+    getattr(module, adapter_name).execute(
+        user_text="hello",
+        **{legacy_input_name: legacy_media},
+    )
+
+    assert captured["media"] is legacy_media
