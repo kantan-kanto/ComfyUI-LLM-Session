@@ -286,8 +286,7 @@ llama.cpp supports the `qwen4exp` architecture. Split GGUF files such as
 ### MoE Models
 
 - MoE models can work depending on backend support
-- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, and Gemma4-26B-A4B confirmed working
-- Qwen4-35B-A3B (split GGUF) confirmed working in text and Vision mode
+- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, and Gemma4-26B-A4B confirmed working
 - Mixtral GGUF may fail to load depending on llama.cpp / llama-cpp-python build
 
 ### Vision Models
