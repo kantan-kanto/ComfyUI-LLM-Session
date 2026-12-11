@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.7.2] - 2026-12-11
 
 - Fixed
   - LLM Session Chat and LLM Session Chat (Simple) no longer stop with

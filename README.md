@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.7.1
+**Version:** 1.7.2
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -359,8 +359,6 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.7.1
+### Current Version: 1.7.2
 
-- `runtime_cache=KV_cache` works again: a saved session state is restored when it saves prompt evaluation.
-- Text-only Qwen3.5/3.6/3.8 and Qwen4 no longer evaluate the whole conversation again every turn with `KV_cache`.
-- See [PARAMETERS.md](PARAMETERS.md) for how `KV_cache` behaves and [docs/known-issues.md](docs/known-issues.md) for its limits in Vision mode.
+- LLM Session Chat and LLM Session Chat (Simple) no longer fail with `got an unexpected keyword argument` when another frontend extension adds its own value to every node (for example `speak_and_recognation`). Such values are ignored and their names are logged.
