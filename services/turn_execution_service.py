@@ -49,6 +49,7 @@ class TurnExecutionDependencies(TypedDict):
     build_text_chat_request: Callable[..., Optional[Dict[str, Any]]]
     build_effective_system_prompt: Callable[..., str]
     resolve_recorded_reasoning_effort: Callable[..., Optional[str]]
+    resolve_lora_adapters: Callable[..., List[Dict[str, Any]]]
     build_kv_state_signature: Callable[..., str]
     try_restore_kv_state: Callable[..., None]
     is_state_data_mismatch_error: Callable[[Exception], bool]
@@ -117,6 +118,7 @@ class TurnExecutionRequest:
     advanced_generation_kwargs: Optional[Dict[str, Any]] = None
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None
     image_max_pixels: Optional[int] = None
 
     # Behavior switches to preserve subtle differences between legacy call paths.
@@ -176,6 +178,7 @@ class TurnExecutionRequest:
         advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
         advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
         advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+        lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         image_max_pixels: Optional[int] = None,
         strip_assistant_before_reasoning_filter: bool,
         include_media_and_stream_in_turn_params: bool,
@@ -233,6 +236,9 @@ class TurnExecutionRequest:
             ),
             advanced_backend_kwargs=(
                 dict(advanced_backend_kwargs) if isinstance(advanced_backend_kwargs, dict) else None
+            ),
+            lora_adapters_by_family=(
+                dict(lora_adapters_by_family) if isinstance(lora_adapters_by_family, dict) else None
             ),
             image_max_pixels=(int(image_max_pixels) if image_max_pixels is not None else None),
             strip_assistant_before_reasoning_filter=bool(strip_assistant_before_reasoning_filter),
@@ -514,6 +520,7 @@ class TurnExecutionService:
                 vision_required=vision_required,
                 verbose=False,
                 advanced_backend_kwargs=request.advanced_backend_kwargs,
+                lora_adapters_by_family=request.lora_adapters_by_family,
             )
             _record("model_load", t_load_model)
         except Exception as err:

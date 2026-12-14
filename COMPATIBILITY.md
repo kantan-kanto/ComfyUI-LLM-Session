@@ -136,6 +136,17 @@ The node leaves the template's `preserve_thinking` default unchanged and does
 not support video input. MTP speculative decoding and the real-runtime
 KV-cache behavior of the hybrid Qwen4 architecture have not been tested.
 
+GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
+`ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`
+and `eval(active_loras=...)`; `0.4.10` has both. The adapter must be made for
+the model's architecture (for Qwen4, `qwen4exp`). Qwen4-35B-A3B-Japanese-Fix-LoRA
+has been confirmed in ComfyUI with Qwen4-35B-A3B-Uncensored-Heretic-v3
+(Vision); Concise-Neutral has not been tested.
+
+In `0.4.10`, releasing a model that still holds adapters frees the model
+before the adapters and causes a Windows access violation. The node frees the
+adapters first whenever it unloads such a model.
+
 Recent JamePeng MTMD chat handlers use `mmproj_path` as the projector argument.
 Older handlers used `clip_model_path`. The node runtime prefers `mmproj_path`
 and falls back to `clip_model_path` only when the installed handler rejects the

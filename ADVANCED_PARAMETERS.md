@@ -53,6 +53,65 @@ prompts. Changing it in Vision mode reloads the model. Full nodes use `high`
 when their `enable_thinking` input is true. Qwen4 does not read
 `qwen3.8.reasoning_effort`.
 
+## LoRA Adapters
+
+Simple-node JSON can apply GGUF LoRA adapters to a model family. List them in
+that family's entry, for example `qwen4`:
+
+```json
+{
+  "qwen4": {
+    "enable_thinking": false,
+    "lora_adapters": [
+      { "path": "Qwen4-35B-A3B-Japanese-Fix-LoRA.gguf", "scale": 1.0 }
+    ]
+  }
+}
+```
+
+- `path`: the adapter `.gguf` file, relative to `models/LLM` (or another LLM
+  folder from `extra_model_paths.yaml`), like the model input. Absolute paths
+  are not accepted.
+- `scale`: the adapter strength, a number from `0.0` to `2.0`. When it is
+  missing or `null`, `1.0` is used. Values outside the range are clamped with a
+  warning.
+
+The adapters apply only when the selected model belongs to that family. With
+the example above, a Gemma model loads without them. Up to 4 adapters can be
+listed; they are applied together. Keys other than `path` and `scale` are
+ignored with a warning.
+
+An entry is checked in two steps, and the two kinds of mistakes behave
+differently:
+
+- When the config is read, an entry with a malformed path (absolute, empty, or
+  not ending in `.gguf`), an invalid scale, or a path already listed is skipped.
+  The warning shows the configured value, for example
+  `Warning: Ignoring qwen4.lora_adapters[0]; path 'C:/.../lora.gguf' must be a
+  .gguf file relative to models/LLM. The model runs without this adapter.`
+  The run continues and the model is loaded without that adapter, so check the
+  log if the adapter seems to have no effect.
+- When the model is loaded, a well-formed path whose file does not exist stops
+  the run with an error naming the file, for example
+  `LoRA adapter not found: C:\ComfyUI\models\LLM\Qwen4-missing-LoRA.gguf`.
+
+The adapters apply to every generation of the model: normal replies, retries,
+continue rewriting and summary generation. Both Simple nodes support them; in
+Dialogue Cycle each model uses the adapters of its own family. Full nodes do
+not expose them.
+
+Changing the list or a scale reloads the model on the next run, which also
+discards the saved KV state of the previous load. With `persistent_cache:
+"LlamaDiskCache"`, models with adapters use their own cache folder.
+
+Adapter files are recognized by their GGUF metadata (`general.type` is
+`adapter`) and are not listed in the model input. Besides a missing file, the
+run also stops with an error naming the file when the file is not an adapter
+GGUF, it does not match the model, or the installed `llama-cpp-python` cannot
+apply adapters. The model is never loaded silently without an adapter that
+passed the config check. LoRA adapters need a JamePeng build
+that has `Llama.load_lora`; `0.4.10` has it.
+
 ## Vision Image Resolution
 
 Simple-node JSON can raise how much image detail reaches a Vision model:
@@ -415,6 +474,19 @@ Explicit `advanced_backend_kwargs` values are recorded the same way:
       "n_batch": 2048,
       "n_ubatch": 2048
     }
+  }
+}
+```
+
+LoRA adapters applied to the model are recorded with the path and scale from
+the config:
+
+```json
+{
+  "params": {
+    "lora_adapters": [
+      { "path": "Qwen4-35B-A3B-Japanese-Fix-LoRA.gguf", "scale": 1.0 }
+    ]
   }
 }
 ```

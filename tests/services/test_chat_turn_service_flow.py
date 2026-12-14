@@ -44,6 +44,7 @@ _OPTIONAL_SETTINGS = {
     "advanced_generation_kwargs": {"seed": 1},
     "advanced_summary_generation_kwargs": {"seed": 2},
     "advanced_backend_kwargs": {"n_ubatch": 512},
+    "lora_adapters_by_family": {"qwen4": [{"path": "lora.gguf", "scale": 1.0}]},
     "official_sampling_overrides": {"qwen": True},
 }
 
@@ -119,6 +120,7 @@ def test_node_execution_passes_defaults_for_optional_turn_settings() -> None:
         "advanced_generation_kwargs": None,
         "advanced_summary_generation_kwargs": None,
         "advanced_backend_kwargs": None,
+        "lora_adapters_by_family": None,
         "official_sampling_overrides": None,
     }
 

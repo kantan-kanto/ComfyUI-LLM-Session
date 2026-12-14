@@ -73,6 +73,9 @@ tokenize_completion_prompt = _core_kv_state.tokenize_completion_prompt
 stable_prefix_len = _core_kv_state.stable_prefix_len
 prefill_prompt_prefix = _core_kv_state.prefill_prompt_prefix
 
+_core_gguf_metadata = _import_layer_module("core.gguf_metadata")
+is_gguf_adapter = _core_gguf_metadata.is_gguf_adapter
+
 _core_runtime_container = _import_layer_module("core.runtime_container")
 RuntimeContainer = _core_runtime_container.RuntimeContainer
 
@@ -140,6 +143,12 @@ _ADVANCED_SUMMARY_GENERATION_ALLOWED_KEYS = {"seed"}
 _ADVANCED_BACKEND_ALLOWED_KEYS = {"n_batch", "n_ubatch", "verbosity", "logits_all"}
 # Gemma 4 image_max_tokens is fixed at 512; llama.cpp aborts when one image exceeds n_ubatch.
 _ADVANCED_BACKEND_BATCH_MIN = 512
+# Per-family "lora_adapters" entries in Simple config.
+_LORA_ADAPTER_ALLOWED_KEYS = {"path", "scale"}
+_LORA_ADAPTER_SCALE_DEFAULT = 1.0
+_LORA_ADAPTER_SCALE_MIN = 0.0
+_LORA_ADAPTER_SCALE_MAX = 2.0
+_LORA_ADAPTERS_MAX = 4
 _DEFAULT_IMAGE_MAX_PIXELS = 262144
 _IMAGE_MAX_PIXELS_MIN = 65536
 _IMAGE_MAX_PIXELS_MAX = 4194304
@@ -339,6 +348,86 @@ def _advanced_backend_kwargs(value: Any, n_ctx: int, log_level: str) -> Dict[str
     return parsed
 
 
+def _lora_adapter_entries(value: Any, family: str, log_level: str) -> List[Dict[str, Any]]:
+    """Validate one family's lora_adapters list: relative .gguf paths and clamped scales."""
+    section = f"{family}.lora_adapters"
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        _simple_config_log(f"Warning: Ignoring invalid {section}; expected a list.", log_level)
+        return []
+
+    entries: List[Dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    for index, item in enumerate(value):
+        label = f"{section}[{index}]"
+        if not isinstance(item, dict):
+            _simple_config_log(f"Warning: Ignoring invalid {label}; expected an object.", log_level)
+            continue
+        _warn_unsupported_advanced_keys(
+            section_name=label,
+            value=item,
+            allowed_keys=_LORA_ADAPTER_ALLOWED_KEYS,
+            log_level=log_level,
+        )
+
+        raw_path = item.get("path")
+        path = raw_path.strip().replace("\\", "/") if isinstance(raw_path, str) else ""
+        if (
+            not path.lower().endswith(".gguf")
+            or path.startswith("/")
+            or os.path.isabs(path)
+            or Path(path).drive
+        ):
+            _simple_config_log(
+                f"Warning: Ignoring {label}; path {raw_path!r} must be a .gguf file relative to "
+                f"models/{_LLM_MODELS_DIR_NAME}. The model runs without this adapter.",
+                log_level,
+            )
+            continue
+        if path.lower() in seen_paths:
+            _simple_config_log(f"Warning: Ignoring {label}; {path} is already listed.", log_level)
+            continue
+
+        raw_scale = item.get("scale")
+        if raw_scale is None:
+            scale = _LORA_ADAPTER_SCALE_DEFAULT
+        elif isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)) or not np.isfinite(raw_scale):
+            _simple_config_log(
+                f"Warning: Ignoring {label}; scale must be a number from "
+                f"{_LORA_ADAPTER_SCALE_MIN:.1f} to {_LORA_ADAPTER_SCALE_MAX:.1f}.",
+                log_level,
+            )
+            continue
+        else:
+            scale = min(_LORA_ADAPTER_SCALE_MAX, max(_LORA_ADAPTER_SCALE_MIN, float(raw_scale)))
+            if scale != float(raw_scale):
+                _simple_config_log(f"Warning: {label}.scale={raw_scale} is out of range; using {scale}.", log_level)
+
+        if len(entries) >= _LORA_ADAPTERS_MAX:
+            _simple_config_log(
+                f"Warning: {section} lists more than {_LORA_ADAPTERS_MAX} adapters; ignoring the rest.",
+                log_level,
+            )
+            break
+        seen_paths.add(path.lower())
+        entries.append({"path": path, "scale": scale})
+    return entries
+
+
+def _lora_adapters_by_family(config_obj: Dict[str, Any], log_level: str) -> Dict[str, List[Dict[str, Any]]]:
+    """Read lora_adapters from each model-family block, such as "qwen4"."""
+    result: Dict[str, List[Dict[str, Any]]] = {}
+    for family in sorted(set(normalized_chat_format_map.values())):
+        family_config = config_obj.get(family)
+        if not isinstance(family_config, dict) or "lora_adapters" not in family_config:
+            continue
+        entries = _lora_adapter_entries(family_config.get("lora_adapters"), family, log_level)
+        if entries:
+            result[family] = entries
+    return result
+
+
 def _warn_unsupported_advanced_keys(
     *,
     section_name: str,
@@ -372,6 +461,7 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
     defaults["official_sampling_overrides"] = {
         family: False for family in _OFFICIAL_SAMPLING_OVERRIDE_FAMILIES
     }
+    defaults["lora_adapters_by_family"] = {}
     log_level_hint = defaults.get("log_level", _SIMPLE_DEFAULTS_BUILTIN["log_level"])
 
     if not cfg_path:
@@ -597,6 +687,7 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
         defaults["n_ctx"],
         defaults["log_level"],
     )
+    defaults["lora_adapters_by_family"] = _lora_adapters_by_family(config_obj, defaults["log_level"])
 
     return defaults
 
@@ -668,6 +759,7 @@ def _build_dialogue_cycle_simple_chat_kwargs(
         "advanced_generation_kwargs": dict(defaults.get("advanced_generation_kwargs") or {}),
         "advanced_summary_generation_kwargs": dict(defaults.get("advanced_summary_generation_kwargs") or {}),
         "advanced_backend_kwargs": dict(defaults.get("advanced_backend_kwargs") or {}),
+        "lora_adapters_by_family": dict(defaults.get("lora_adapters_by_family") or {}),
         "official_sampling_overrides": dict(defaults.get("official_sampling_overrides") or {}),
     }
 
@@ -712,6 +804,7 @@ def _build_session_chat_simple_chat_kwargs(
         "advanced_generation_kwargs": dict(defaults.get("advanced_generation_kwargs") or {}),
         "advanced_summary_generation_kwargs": dict(defaults.get("advanced_summary_generation_kwargs") or {}),
         "advanced_backend_kwargs": dict(defaults.get("advanced_backend_kwargs") or {}),
+        "lora_adapters_by_family": dict(defaults.get("lora_adapters_by_family") or {}),
         "image_max_pixels": int(defaults.get("image_max_pixels", _DEFAULT_IMAGE_MAX_PIXELS)),
     }
     return _resolve_official_sampling_turn_kwargs(
@@ -1406,6 +1499,7 @@ def _list_gguf_recursive(models_dir: str) -> tuple[list[str], list[str]]:
     models_dir 配下を再帰的に探索し、.gguf を相対パスで返す。
     - model: mmproj 以外
     - mmproj: ファイル名が mmproj で始まるもの
+    - LoRA などの adapter（GGUF の general.type が adapter）はどちらにも含めない
     """
     base = Path(models_dir)
     if not base.exists():
@@ -1422,7 +1516,7 @@ def _list_gguf_recursive(models_dir: str) -> tuple[list[str], list[str]]:
         rel = p.relative_to(base).as_posix()  # サブフォルダを含む相対パス
         if p.name.lower().startswith("mmproj"):
             mmprojs.append(rel)
-        elif not _is_secondary_gguf_split(p.name):
+        elif not _is_secondary_gguf_split(p.name) and not is_gguf_adapter(str(p)):
             models.append(rel)
 
     models.sort(key=str.lower)
@@ -2704,6 +2798,111 @@ class _LayeredCache:
         self.secondary[key] = value
 
 
+def _configured_lora_adapters(
+    model_path: Optional[str],
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]],
+) -> List[Dict[str, Any]]:
+    """Return the Simple config lora_adapters of the model's family, as configured."""
+    family = _detect_model_family(model_path or "")
+    if not family or not isinstance(lora_adapters_by_family, dict):
+        return []
+    return [
+        {"path": str(entry["path"]), "scale": float(entry["scale"])}
+        for entry in (lora_adapters_by_family.get(family) or [])
+    ]
+
+
+def _resolve_lora_adapters(
+    model_path: Optional[str],
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]],
+) -> List[Dict[str, Any]]:
+    """Add the absolute path under the LLM model roots to each configured adapter."""
+    configured = _configured_lora_adapters(model_path, lora_adapters_by_family)
+    if not configured:
+        return []
+    roots = _get_llm_model_roots()
+    return [
+        {**entry, "resolved_path": os.path.normpath(_resolve_llm_relpath(entry["path"], roots=roots))}
+        for entry in configured
+    ]
+
+
+def _attach_lora_adapters(llm: Any, lora_adapters: List[Dict[str, Any]]) -> None:
+    """Load the adapters into llm and make every evaluation apply them.
+
+    llama-cpp-python detaches all adapters on an eval() call that passes no
+    active_loras, and some paths never pass them (KV prefix prefill, multimodal
+    text chunks). The instance's eval therefore supplies the configured adapters
+    whenever the caller gives none, so summaries, retries and prefills all use them.
+    """
+    if not lora_adapters:
+        return
+    eval_fn = getattr(llm, "eval", None)
+    try:
+        eval_accepts_loras = callable(eval_fn) and "active_loras" in inspect.signature(eval_fn).parameters
+    except (TypeError, ValueError):
+        # A signature that cannot be inspected is treated as unsupported below.
+        eval_accepts_loras = False
+    if not callable(getattr(llm, "load_lora", None)) or not eval_accepts_loras:
+        raise RuntimeError(
+            "The installed llama-cpp-python cannot apply LoRA adapters (it has no Llama.load_lora "
+            "or eval(active_loras=...)). Remove lora_adapters from the Simple config, or install "
+            "a JamePeng llama-cpp-python build that supports them."
+        )
+
+    configured_loras: List[Dict[str, Any]] = []
+    for adapter in lora_adapters:
+        path = str(adapter["resolved_path"])
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"LoRA adapter not found: {path}")
+        if not is_gguf_adapter(path):
+            raise RuntimeError(f"Not a LoRA adapter GGUF (general.type is not 'adapter'): {path}")
+        try:
+            llm.load_lora(path, path)
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to load LoRA adapter {path}; check that it was made for this model: {e}"
+            ) from e
+        configured_loras.append({"name": path, "scale": float(adapter["scale"])})
+
+    def eval_with_lora_adapters(tokens, active_loras=None, *args, **kwargs):
+        if active_loras is None:
+            active_loras = configured_loras
+        return eval_fn(tokens, active_loras, *args, **kwargs)
+
+    llm.eval = eval_with_lora_adapters
+
+
+def _release_lora_adapters(llm: Any) -> None:
+    """Detach and free the LoRA adapters while the model is still loaded.
+
+    llama-cpp-python 0.4.10 LlamaModel.close() frees the model before its
+    adapters, but llama.cpp frees the adapters together with the model, so the
+    later llama_adapter_lora_free() reads freed memory (Windows access
+    violation). Freeing the adapters first leaves nothing for close() to free.
+    """
+    try:
+        clear_loras = getattr(getattr(llm, "_ctx", None), "clear_loras", None)
+        if callable(clear_loras):
+            clear_loras()
+        unload_all_loras = getattr(llm, "unload_all_loras", None)
+        if callable(unload_all_loras):
+            unload_all_loras()
+    except Exception as e:
+        log_error_safely("GGUFModelManager", e, "Failed to release LoRA adapters before unloading", LOG_LEVEL_MINIMAL)
+
+
+def _close_llama_safely(llm: Any) -> None:
+    _release_lora_adapters(llm)
+    close = getattr(llm, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception as e:
+        log_error_safely("GGUFModelManager", e, "Failed to close the model after a LoRA load error", LOG_LEVEL_MINIMAL)
+
+
 class GGUFModelManager:
 
     def __init__(self):
@@ -2715,6 +2914,8 @@ class GGUFModelManager:
         self._signature: Optional[tuple] = None
         self.current_model_path: Optional[str] = None
         self.current_mmproj_path: Optional[str] = None
+        # LoRA adapters applied to the loaded model (path, scale, resolved_path).
+        self.lora_adapters: List[Dict[str, Any]] = []
 
         # Optional override for where cache should be stored
         self.cache_dir_override: Optional[str] = None
@@ -2804,6 +3005,7 @@ class GGUFModelManager:
         use_vision: bool,
         chat_handler_kwargs: Optional[Dict[str, Any]] = None,
         advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+        lora_adapters: Optional[List[Dict[str, Any]]] = None,
     ) -> tuple:
         return (
             self._normalize_path(model_path),
@@ -2814,6 +3016,7 @@ class GGUFModelManager:
             bool(use_vision),
             json.dumps(chat_handler_kwargs or {}, sort_keys=True, ensure_ascii=True),
             json.dumps(advanced_backend_kwargs or {}, sort_keys=True, ensure_ascii=True),
+            tuple((str(a["resolved_path"]), float(a["scale"])) for a in (lora_adapters or [])),
         )
 
     def load_model(
@@ -2827,12 +3030,14 @@ class GGUFModelManager:
         vision_required: bool = False,
         verbose: bool = False,
         advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+        lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     ) -> Llama:
         """Load GGUF model."""
         _require_llama_cpp_available()
 
         model_path = self._normalize_path(model_path)
         tensor_split = _normalize_tensor_split(tensor_split)
+        lora_adapters = _resolve_lora_adapters(model_path, lora_adapters_by_family)
 
         # If user explicitly selected "(Not required)", force text-only.
         force_no_mmproj = (mmproj_path == _MMPROJ_NOT_REQUIRED)
@@ -2959,6 +3164,7 @@ class GGUFModelManager:
             use_vision=use_vision,
             chat_handler_kwargs=active_chat_handler_kwargs,
             advanced_backend_kwargs=advanced_backend_kwargs,
+            lora_adapters=lora_adapters,
         )
 
         # If signature matches, reuse
@@ -3004,7 +3210,7 @@ class GGUFModelManager:
             print("[GGUFModelManager] Loading in text-only mode")
 
         try:
-            self.model = Llama(**llama_kwargs)
+            llm = Llama(**llama_kwargs)
         except TypeError as e:
             message = str(e).lower()
             if "verbosity" not in llama_kwargs or "unexpected keyword" not in message or "verbosity" not in message:
@@ -3014,8 +3220,22 @@ class GGUFModelManager:
                 "'verbosity'; retrying without it."
             )
             del llama_kwargs["verbosity"]
-            self.model = Llama(**llama_kwargs)
+            llm = Llama(**llama_kwargs)
 
+        try:
+            _attach_lora_adapters(llm, lora_adapters)
+        except Exception:
+            _close_llama_safely(llm)
+            raise
+        if lora_adapters:
+            get_module_logger("GGUFModelManager")(
+                "LoRA adapters: "
+                + ", ".join(f"{a['path']} (scale={a['scale']})" for a in lora_adapters),
+                LOG_LEVEL_MINIMAL,
+            )
+
+        self.model = llm
+        self.lora_adapters = [dict(a) for a in lora_adapters]
         self.current_model_path = model_path
         self.current_mmproj_path = self._normalize_path(mmproj_path)
         self._signature = new_sig
@@ -3062,6 +3282,10 @@ class GGUFModelManager:
             f"chat_format={self.chat_format or ''}|use_vision={bool(self.chat_handler is not None)}|"
             f"{self._runtime_cache_fingerprint()}"
         )
+        # LoRA adapters change the cached states. Without adapters the key stays as before.
+        lora_key = [[str(a["resolved_path"]), float(a["scale"])] for a in (self.lora_adapters or [])]
+        if lora_key:
+            key_src += f"|lora={json.dumps(lora_key, ensure_ascii=True)}"
         key = hashlib.sha1(key_src.encode("utf-8")).hexdigest()[:16]
         cache_dir = os.path.join(base, key)
         os.makedirs(cache_dir, exist_ok=True)
@@ -3244,10 +3468,24 @@ class GGUFModelManager:
 
         self._current_cache_info = None
 
+    def _loaded_extras_description(self) -> str:
+        """Describe the mmproj and LoRA adapters in use, such as " (mmproj: x.gguf, LoRA: y.gguf (scale=1.0))"."""
+        parts: List[str] = []
+        if self.chat_handler is not None and self.current_mmproj_path:
+            parts.append(f"mmproj: {os.path.basename(self.current_mmproj_path)}")
+        if self.lora_adapters:
+            parts.append(
+                "LoRA: " + ", ".join(f"{a['path']} (scale={a['scale']})" for a in self.lora_adapters)
+            )
+        return f" ({', '.join(parts)})" if parts else ""
+
     def unload_model(self):
         """Unload model from memory."""
         if self.model is not None:
-            print(f"[GGUFModelManager] Unloading model: {self.current_model_path}")
+            get_module_logger("GGUFModelManager")(
+                f"Unloading model: {self.current_model_path}{self._loaded_extras_description()}",
+                LOG_LEVEL_MINIMAL,
+            )
         try:
             if self.model is not None:
                 # Detach any runtime/persistent cache (RAM/Trie/Disk) from llama-cpp.
@@ -3256,6 +3494,8 @@ class GGUFModelManager:
                 except Exception:
                     pass
             if self.model is not None:
+                if self.lora_adapters:
+                    _release_lora_adapters(self.model)
                 del self.model
         finally:
             self.model = None
@@ -3269,6 +3509,7 @@ class GGUFModelManager:
         self.current_model_path = None
         self.current_mmproj_path = None
         self._signature = None
+        self.lora_adapters = []
         try:
             global _runtime_container
             container = _runtime_container
@@ -3947,6 +4188,7 @@ def _build_turn_execution_dependencies(
         "build_text_chat_request": _build_text_chat_request,
         "build_effective_system_prompt": _build_effective_system_prompt,
         "resolve_recorded_reasoning_effort": _resolve_recorded_reasoning_effort,
+        "resolve_lora_adapters": _configured_lora_adapters,
         "build_kv_state_signature": build_kv_state_signature,
         "try_restore_kv_state": try_restore_kv_state,
         "is_state_data_mismatch_error": _is_state_data_mismatch_error,
@@ -4090,6 +4332,7 @@ def _build_dialogue_cycle_common_turn_kwargs(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_overrides: Optional[Dict[str, bool]],
 ) -> Dict[str, Any]:
     return {
@@ -4121,6 +4364,7 @@ def _build_dialogue_cycle_common_turn_kwargs(
         "advanced_generation_kwargs": advanced_generation_kwargs,
         "advanced_summary_generation_kwargs": advanced_summary_generation_kwargs,
         "advanced_backend_kwargs": advanced_backend_kwargs,
+        "lora_adapters_by_family": lora_adapters_by_family,
         "official_sampling_overrides": dict(official_sampling_overrides or {}),
     }
 
@@ -4169,6 +4413,7 @@ def _build_session_chat_turn_kwargs(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str,
     image_max_pixels: int = _DEFAULT_IMAGE_MAX_PIXELS,
 ) -> Dict[str, Any]:
@@ -4211,6 +4456,7 @@ def _build_session_chat_turn_kwargs(
         "advanced_generation_kwargs": advanced_generation_kwargs,
         "advanced_summary_generation_kwargs": advanced_summary_generation_kwargs,
         "advanced_backend_kwargs": advanced_backend_kwargs,
+        "lora_adapters_by_family": lora_adapters_by_family,
         "official_sampling_profile": str(official_sampling_profile or ""),
         "image_max_pixels": int(image_max_pixels),
     }
@@ -4304,6 +4550,7 @@ def _build_session_chat_node_execution_request(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str,
     image_max_pixels: int = _DEFAULT_IMAGE_MAX_PIXELS,
 ) -> SessionChatNodeExecutionRequest:
@@ -4348,6 +4595,7 @@ def _build_session_chat_node_execution_request(
             advanced_generation_kwargs=advanced_generation_kwargs,
             advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
             advanced_backend_kwargs=advanced_backend_kwargs,
+            lora_adapters_by_family=lora_adapters_by_family,
             official_sampling_profile=official_sampling_profile,
             image_max_pixels=image_max_pixels,
         ),
@@ -4419,6 +4667,7 @@ def _execute_session_chat_turn(
     advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str = "",
     image_max_pixels: int = _DEFAULT_IMAGE_MAX_PIXELS,
 ) -> TurnExecutionResult:
@@ -4462,6 +4711,7 @@ def _execute_session_chat_turn(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_profile=official_sampling_profile,
         image_max_pixels=image_max_pixels,
         dependencies=_build_turn_execution_dependencies(runtime_container=runtime_container),
@@ -4509,6 +4759,7 @@ def _execute_dialogue_cycle_turn(
     advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str = "",
 ) -> TurnExecutionResult:
     service = TurnExecutionService()
@@ -4551,6 +4802,7 @@ def _execute_dialogue_cycle_turn(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_profile=official_sampling_profile,
         log_prefix_override=log_prefix_override,
         dependencies=_build_turn_execution_dependencies(runtime_container=runtime_container),
@@ -4596,6 +4848,7 @@ def _run_session_chat_from_inputs(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str,
     image_max_pixels: int = _DEFAULT_IMAGE_MAX_PIXELS,
 ) -> tuple:
@@ -4637,6 +4890,7 @@ def _run_session_chat_from_inputs(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_profile=official_sampling_profile,
         image_max_pixels=image_max_pixels,
     )
@@ -4708,6 +4962,7 @@ class LLMSessionChatNode:
              advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
              advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
              advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+             lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
              official_sampling_profile: str = "",
              image_max_pixels: int = _DEFAULT_IMAGE_MAX_PIXELS,
              image=None) -> tuple:
@@ -4761,6 +5016,7 @@ class LLMSessionChatNode:
             advanced_generation_kwargs=advanced_generation_kwargs,
             advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
             advanced_backend_kwargs=advanced_backend_kwargs,
+            lora_adapters_by_family=lora_adapters_by_family,
             official_sampling_profile=official_sampling_profile,
             image_max_pixels=image_max_pixels,
         )
@@ -4810,6 +5066,7 @@ def _chat_one_turn(
     advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_profile: str = "",
 ) -> str:
     """
@@ -4857,6 +5114,7 @@ def _chat_one_turn(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_profile=official_sampling_profile,
         log_prefix_override=log_prefix_override,
     )
@@ -4919,6 +5177,7 @@ def _run_dialogue_cycle_from_inputs(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_overrides: Optional[Dict[str, bool]],
 ) -> str:
     request = _build_dialogue_cycle_node_execution_request(
@@ -4963,6 +5222,7 @@ def _run_dialogue_cycle_from_inputs(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_overrides=official_sampling_overrides,
     )
     dependencies = _build_dialogue_cycle_node_execution_dependencies(
@@ -5018,6 +5278,7 @@ def _build_dialogue_cycle_node_execution_request(
     advanced_generation_kwargs: Optional[Dict[str, Any]],
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]],
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     official_sampling_overrides: Optional[Dict[str, bool]],
 ) -> DialogueCycleNodeExecutionRequest:
     return DialogueCycleNodeExecutionRequest(
@@ -5062,6 +5323,7 @@ def _build_dialogue_cycle_node_execution_request(
         advanced_generation_kwargs=advanced_generation_kwargs,
         advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
         advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
         official_sampling_overrides=(
             dict(official_sampling_overrides) if isinstance(official_sampling_overrides, dict) else None
         ),
@@ -5133,6 +5395,7 @@ class LLMDialogueCycleNode:
         advanced_generation_kwargs: Optional[Dict[str, Any]] = None,
         advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None,
         advanced_backend_kwargs: Optional[Dict[str, Any]] = None,
+        lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         official_sampling_overrides: Optional[Dict[str, bool]] = None,
     ) -> tuple:
         chat_handler_overrides = _merge_enable_thinking_chat_handler_overrides(
@@ -5188,6 +5451,7 @@ class LLMDialogueCycleNode:
             advanced_generation_kwargs=advanced_generation_kwargs,
             advanced_summary_generation_kwargs=advanced_summary_generation_kwargs,
             advanced_backend_kwargs=advanced_backend_kwargs,
+            lora_adapters_by_family=lora_adapters_by_family,
             official_sampling_overrides=official_sampling_overrides,
         )
         return (transcript_text,)

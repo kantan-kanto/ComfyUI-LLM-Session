@@ -4,6 +4,20 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Added
+  - Simple nodes can apply GGUF LoRA adapters to a model family through
+    `lora_adapters` in that family's JSON entry, for example
+    `"qwen4": {"lora_adapters": [{"path": "...-LoRA.gguf", "scale": 1.0}]}`.
+    The adapters apply to every generation of the model, summaries included,
+    and are recorded in history `params`. See `ADVANCED_PARAMETERS.md`.
+- Changed
+  - LoRA adapter GGUF files (`general.type` is `adapter`) are no longer listed
+    in the model input.
+  - The `Unloading model:` log line also names the mmproj and LoRA adapters
+    of the model being unloaded.
+
 ## [1.7.2] - 2026-12-11
 
 - Fixed

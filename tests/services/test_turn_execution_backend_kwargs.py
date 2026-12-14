@@ -12,7 +12,7 @@ from turn_execution_helpers import (
 )
 
 
-def _run_turn(advanced_backend_kwargs):
+def _run_turn(advanced_backend_kwargs, lora_adapters_by_family=None):
     mgr = DummyManager()
     history = {"turns": [], "summary": {"enabled": False, "text": ""}, "meta": {}}
     deps, _writes = _base_deps(
@@ -27,7 +27,11 @@ def _run_turn(advanced_backend_kwargs):
         ),
     )
     observed_generation = _capture_generation_kwargs(deps)
-    request = replace(_make_request(deps, mgr), advanced_backend_kwargs=advanced_backend_kwargs)
+    request = replace(
+        _make_request(deps, mgr),
+        advanced_backend_kwargs=advanced_backend_kwargs,
+        lora_adapters_by_family=lora_adapters_by_family,
+    )
 
     result = TurnExecutionService().execute_turn(request)
 
@@ -48,3 +52,12 @@ def test_execute_turn_does_not_record_unset_backend_kwargs() -> None:
 
     assert mgr.last_load_kwargs["advanced_backend_kwargs"] is None
     assert "advanced_backend_kwargs" not in history["turns"][0]["params"]
+
+
+def test_execute_turn_passes_lora_adapters_to_model_load_only() -> None:
+    by_family = {"qwen4": [{"path": "lora.gguf", "scale": 0.7}]}
+
+    mgr, _history, observed_generation = _run_turn(None, by_family)
+
+    assert mgr.last_load_kwargs["lora_adapters_by_family"] == by_family
+    assert "lora" not in str(observed_generation)

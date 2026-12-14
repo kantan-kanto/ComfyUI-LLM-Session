@@ -63,7 +63,8 @@
   "qwen4": {
     "enable_thinking": false,
     "reasoning_effort": "high",
-    "official_sampling_override": false
+    "official_sampling_override": false,
+    "lora_adapters": []
   },
   "minicpm-v-4.6": {
     "enable_thinking": false

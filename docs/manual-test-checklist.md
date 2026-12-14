@@ -1,7 +1,7 @@
 # Manual ComfyUI Test Checklist
 
 - Status: Canonical
-- Last reviewed: 2026-12-06
+- Last reviewed: 2026-12-14
 - Update when: Manual ComfyUI validation scope, triage, or checklist steps change.
 - Use when: A change may affect ComfyUI UI wiring, real graph execution, model
   loading, backend behavior, or user-visible runtime behavior.
@@ -296,6 +296,20 @@ Optional checks:
 - [ ] Unload model behavior still works when relevant.
 - [ ] For a split GGUF, only the `-00001-of-0000N` file is listed and selecting
       it loads the whole model.
+- [ ] A LoRA adapter GGUF placed in `models/LLM` is not listed in the model
+      input.
+- [ ] With `<family>.lora_adapters` in Simple config, the log shows
+      `LoRA adapters: ...` when the model loads, the reply reflects the
+      adapter, and the turn's history `params` records `lora_adapters`.
+      Removing the entry reloads the model without the adapter, and the log
+      shows no `access violation` while the previous model is unloaded (also
+      check the Unload LLM Model node). The `Unloading model:` line names the
+      mmproj and LoRA adapters of the model being unloaded.
+- [ ] A relative `.gguf` adapter path that does not exist, or an adapter made
+      for another model, stops the run with an error naming the file.
+- [ ] A malformed adapter path (absolute, or not ending in `.gguf`) prints a
+      warning that shows the configured value, and the model runs without
+      that adapter.
 
 Result:
 

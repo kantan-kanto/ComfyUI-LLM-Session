@@ -182,6 +182,32 @@ def test_empty_advanced_kwargs_are_not_recorded(value) -> None:
     } & set(params)
 
 
+def test_lora_adapters_of_the_model_family_are_recorded() -> None:
+    by_family = {"qwen4": [{"path": "lora.gguf", "scale": 0.7}]}
+    seen = []
+
+    def resolve_lora_adapters(model_path, lora_adapters_by_family):
+        seen.append((model_path, lora_adapters_by_family))
+        return [{"path": "lora.gguf", "scale": 0.7}]
+
+    deps = {**history_deps(), "resolve_lora_adapters": resolve_lora_adapters}
+    result = _persist(request=history_request(lora_adapters_by_family=by_family), deps=deps)
+
+    assert result.history["turns"][0]["params"]["lora_adapters"] == [{"path": "lora.gguf", "scale": 0.7}]
+    assert seen == [("model.gguf", by_family)]
+
+
+@pytest.mark.parametrize("inject_resolver", [True, False], ids=["family-without-lora", "no-resolver"])
+def test_lora_adapters_are_not_recorded_when_none_apply(inject_resolver) -> None:
+    deps = history_deps()
+    if inject_resolver:
+        deps["resolve_lora_adapters"] = lambda _model_path, _by_family: []
+
+    params = _persist(request=history_request(lora_adapters_by_family=None), deps=deps).history["turns"][0]["params"]
+
+    assert "lora_adapters" not in params
+
+
 class Shaped:
     def __init__(self, shape):
         self.shape = shape

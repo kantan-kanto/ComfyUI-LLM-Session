@@ -328,3 +328,66 @@ def test_execute_dialogue_cycle_turn_accepts_log_prefix_override() -> None:
     assert captured["enable_attempt_logging"] is True
     assert captured["log_prefix"] == "[LLM Dialogue Cycle A/1]"
     assert "log_prefix_override" not in captured
+
+
+def _node_input_kwargs(**overrides):
+    values = dict(
+        user_text="hello",
+        session_id="sid",
+        model="model.gguf",
+        mmproj="(Auto detect)",
+        system_prompt="sys",
+        max_tokens=64,
+        temperature=0.7,
+        top_p=0.9,
+        n_gpu_layers=0,
+        n_ctx=1024,
+        media=None,
+        max_turns=12,
+        summarize_old_history=True,
+        summary_chunk_turns=3,
+        max_tokens_summary=128,
+        summary_max_chars=1500,
+        dynamic_max_tokens=True,
+        min_generation_tokens=96,
+        safety_margin_tokens=64,
+        persistent_cache="off",
+        repeat_penalty=1.12,
+        repeat_last_n=256,
+        rewrite_continue=True,
+        runtime_cache="off",
+        log_level="timing",
+        suppress_backend_logs=True,
+        history_dir="",
+        reset_session=False,
+        stream_to_console=False,
+        model_manager=None,
+        chat_handler_overrides=None,
+        text_chat_builder_overrides=None,
+        strip_assistant_before_reasoning_filter=False,
+        include_media_and_stream_in_turn_params=True,
+        kv_log_saved_when_not_minimal=False,
+        kv_log_unsupported_when_not_minimal=False,
+        include_error_in_invalidate_message=False,
+        enable_attempt_logging=False,
+        log_prefix="[LLM Session Chat]",
+        dependencies={},
+    )
+    values.update(overrides)
+    return values
+
+
+def test_from_node_inputs_copies_lora_adapters_by_family() -> None:
+    by_family = {"qwen4": [{"path": "lora.gguf", "scale": 0.7}]}
+
+    request = TurnExecutionRequest.from_node_inputs(**_node_input_kwargs(lora_adapters_by_family=by_family))
+
+    assert request.lora_adapters_by_family == by_family
+    assert request.lora_adapters_by_family is not by_family
+
+
+@pytest.mark.parametrize("value", [None, ["lora.gguf"]], ids=["unset", "not-a-dict"])
+def test_from_node_inputs_drops_lora_adapters_that_are_not_a_dict(value) -> None:
+    request = TurnExecutionRequest.from_node_inputs(**_node_input_kwargs(lora_adapters_by_family=value))
+
+    assert request.lora_adapters_by_family is None

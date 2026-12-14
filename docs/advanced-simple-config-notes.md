@@ -1,7 +1,7 @@
 # Advanced Simple Config Implementation Rules
 
 - Status: Canonical
-- Last reviewed: 2026-12-05
+- Last reviewed: 2026-12-14
 - Update when: Advanced Simple config support expands, validation rules change, or new advanced parameter categories are added.
 
 This document defines maintainer-facing implementation rules and review points
@@ -77,6 +77,38 @@ Implemented behavior:
   are not swallowed.
 - Explicit backend kwargs are recorded in each turn's history `params` as
   `advanced_backend_kwargs`.
+- `<family>.lora_adapters` is read from each model-family entry, such as
+  `qwen4`, not from a top-level advanced section, because an adapter belongs to
+  one model architecture. Each entry allows only `path` and `scale`. `path` must
+  be a `.gguf` path relative to the LLM model roots; `scale` defaults to `1.0`
+  and is clamped to `0.0`-`2.0`. Entries with an invalid path or scale, and
+  duplicate paths, are skipped with a warning; at most 4 entries are kept.
+- `GGUFModelManager.load_model()` picks the list of the detected model family,
+  loads each file with `Llama.load_lora()`, and replaces the instance's `eval`
+  so that every evaluation without explicit `active_loras` applies them.
+  llama-cpp-python detaches adapters on any `eval()` that passes no
+  `active_loras`, and the KV prefix prefill and multimodal text chunks never
+  pass them, so applying adapters per call would miss those paths. Summary
+  generation therefore uses the adapters too; this is a model-weight setting,
+  not a generation option copied into summaries.
+- The resolved adapters (absolute path and scale) are part of the model-load
+  signature, so a change reloads the model, and unloading clears the in-memory
+  KV state. They are added to the disk-cache key only when present, so caches
+  without adapters keep their folder. They are not part of the KV-state
+  signature, which the reload already covers.
+- Before a model with adapters is released (reload, Unload node, shutdown, or a
+  load error), the node detaches them from the context and frees them with
+  `unload_all_loras()`. llama-cpp-python 0.4.10 `LlamaModel.close()` frees the
+  model before its adapters, while llama.cpp frees adapters with the model, so
+  the later `llama_adapter_lora_free()` read freed memory (Windows access
+  violation on unload).
+- A missing file, a GGUF whose `general.type` is not `adapter`, a `load_lora()`
+  failure, or a backend without `load_lora`/`eval(active_loras=...)` raises an
+  error and closes the model; there is no silent fallback to the base model.
+- The applied adapters are recorded in each turn's history `params` as
+  `lora_adapters` (config path and scale).
+- Adapter GGUF files are excluded from the model list by their
+  `general.type` metadata (`core/gguf_metadata.py`).
 
 - `advanced_generation_kwargs` accepts `seed`, `top_k`, `min_p`, and
   `present_penalty` from Simple config and passes explicitly configured values

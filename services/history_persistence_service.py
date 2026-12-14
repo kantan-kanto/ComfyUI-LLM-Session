@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 try:
     from ..core.logging_utils import log_error_safely, LOG_LEVEL_MINIMAL
@@ -75,6 +75,24 @@ class HistoryPersistenceService:
         )
         return str(effort) if effort else None
 
+    def _recorded_lora_adapters(
+        self,
+        *,
+        request: Any,
+        deps: Mapping[str, Any],
+        model_path: str,
+    ) -> List[Dict[str, Any]]:
+        """Return the LoRA adapters (path, scale) the model's family applies.
+
+        The model-family rules live in the node layer and arrive as an injected
+        resolver. Without one, nothing is recorded.
+        """
+        resolve = deps.get("resolve_lora_adapters")
+        if not callable(resolve):
+            return []
+        adapters = resolve(model_path, getattr(request, "lora_adapters_by_family", None))
+        return [dict(adapter) for adapter in adapters or []]
+
     def persist_history_and_summary(
         self,
         *,
@@ -123,6 +141,9 @@ class HistoryPersistenceService:
             turn_params["advanced_summary_generation_kwargs"] = dict(request.advanced_summary_generation_kwargs)
         if isinstance(request.advanced_backend_kwargs, dict) and request.advanced_backend_kwargs:
             turn_params["advanced_backend_kwargs"] = dict(request.advanced_backend_kwargs)
+        lora_adapters = self._recorded_lora_adapters(request=request, deps=deps, model_path=model_path)
+        if lora_adapters:
+            turn_params["lora_adapters"] = lora_adapters
 
         history.setdefault("turns", []).append(
             {

@@ -1,7 +1,7 @@
 # Architecture Overview
 
 - Status: Canonical
-- Last reviewed: 2026-12-05
+- Last reviewed: 2026-12-14
 - Update when: Module boundaries, dependency direction, or tracked top-level directories change.
 
 This document describes the repository structure, module layering, and dependency
@@ -121,6 +121,9 @@ External runtime dependencies:
   injected interrupt/abort handling.
 - `core/logging_utils.py`: centralized logging helpers and safe exception
   logging utilities.
+- `core/gguf_metadata.py`: reads the `general.*` metadata at the start of a
+  GGUF file, used to keep LoRA adapter files out of the model list and to check
+  configured adapters before loading.
 - `core/runtime_container.py`: runtime-scoped container for injected Session Chat
   manager, Dialogue Cycle manager pool, and in-memory KV state.
 - `services/generation_execution_service.py`: generation execution wrapper that

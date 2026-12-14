@@ -73,6 +73,7 @@ class DialogueCycleNodeExecutionRequest:
     advanced_generation_kwargs: Optional[Dict[str, Any]] = None
     advanced_summary_generation_kwargs: Optional[Dict[str, Any]] = None
     advanced_backend_kwargs: Optional[Dict[str, Any]] = None
+    lora_adapters_by_family: Optional[Dict[str, List[Dict[str, Any]]]] = None
     official_sampling_overrides: Optional[Dict[str, bool]] = None
 
 
@@ -120,6 +121,7 @@ class DialogueCycleNodeExecutionService:
             advanced_generation_kwargs=request.advanced_generation_kwargs,
             advanced_summary_generation_kwargs=request.advanced_summary_generation_kwargs,
             advanced_backend_kwargs=request.advanced_backend_kwargs,
+            lora_adapters_by_family=request.lora_adapters_by_family,
             official_sampling_overrides=request.official_sampling_overrides,
         )
         dialogue_request = dependencies.build_dialogue_cycle_request(
