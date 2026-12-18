@@ -116,20 +116,60 @@ def test_qwen4_handler_kwargs_pass_one_template_effort_without_enable_thinking(
     }
 
 
-def test_inkling2_uses_generic_mtmd_handler_without_thinking_settings(load_nodes_module):
+def test_inkling2_uses_generic_mtmd_handler_with_thinking_off_defaults(load_nodes_module):
     module = load_nodes_module()
 
     assert module.DECLARED_CHAT_HANDLER_MAP["inkling2"] == "GenericMTMDChatHandler"
-    assert module.CHAT_HANDLER_KWARGS_MAP["inkling2"] == {}
-    assert module.TEXT_CHAT_BUILDER_CONFIG_MAP["inkling2"] == {}
-    # Thinking is always off, so the enable_thinking input must not reach Inkling 2.
-    assert "inkling2" not in module._ENABLE_THINKING_CHAT_HANDLER_FORMATS
-    assert "inkling2" not in module._ENABLE_THINKING_TEXT_CHAT_BUILDER_FORMATS
+    assert module.CHAT_HANDLER_KWARGS_MAP["inkling2"] == {
+        "enable_thinking": False,
+        "reasoning_effort": "high",
+    }
+    assert module.TEXT_CHAT_BUILDER_CONFIG_MAP["inkling2"] == {
+        "enable_thinking": False,
+        "reasoning_effort": "high",
+    }
+    assert module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["inkling2"] == {"enable_thinking": False}
+    # The Full-node enable_thinking input reaches Inkling 2 through these sets.
+    assert "inkling2" in module._ENABLE_THINKING_CHAT_HANDLER_FORMATS
+    assert "inkling2" in module._ENABLE_THINKING_TEXT_CHAT_BUILDER_FORMATS
 
 
-def test_inkling2_handler_kwargs_append_answer_header_to_gguf_template(
-    load_nodes_module, monkeypatch
+_INKLING2_ANSWER_TEMPLATE = (
+    "{{ messages }}{%- if add_generation_prompt -%}"
+    "{{- '<|message_model|><|content_text|>' -}}{%- endif -%}"
+)
+
+
+@pytest.mark.parametrize(
+    ("handler_kwargs", "expected_effort", "expected_chat_format"),
+    [
+        ({}, "none", _INKLING2_ANSWER_TEMPLATE),
+        ({"enable_thinking": False, "reasoning_effort": "max"}, "none", _INKLING2_ANSWER_TEMPLATE),
+        ({"enable_thinking": True}, "high", None),
+        ({"enable_thinking": True, "reasoning_effort": "minimal"}, "minimal", None),
+        ({"enable_thinking": True, "reasoning_effort": "none"}, "high", None),
+    ],
+)
+def test_inkling2_handler_kwargs_open_the_answer_only_with_thinking_off(
+    load_nodes_module, monkeypatch, handler_kwargs, expected_effort, expected_chat_format
 ):
+    module = load_nodes_module()
+    monkeypatch.setattr(module, "read_gguf_chat_template", lambda path: "{{ messages }}")
+
+    init_kwargs = module._chat_handler_init_kwargs(
+        "inkling2",
+        handler_kwargs,
+        model_path="C:/models/Inkling-2-Mini-UD-Q4_K_XL.gguf",
+    )
+
+    # With thinking on, chat_format None renders the embedded template unchanged.
+    assert init_kwargs == {
+        "chat_format": expected_chat_format,
+        "extra_template_arguments": {"reasoning_effort": expected_effort},
+    }
+
+
+def test_inkling2_handler_kwargs_read_the_template_from_the_model_path(load_nodes_module, monkeypatch):
     module = load_nodes_module()
     read_paths = []
 
@@ -139,24 +179,14 @@ def test_inkling2_handler_kwargs_append_answer_header_to_gguf_template(
 
     monkeypatch.setattr(module, "read_gguf_chat_template", fake_read)
 
-    init_kwargs = module._chat_handler_init_kwargs(
-        "inkling2",
-        {},
-        model_path="C:/models/Inkling-2-Mini-UD-Q4_K_XL.gguf",
-    )
+    module._chat_handler_init_kwargs("inkling2", {}, model_path="C:/models/Inkling-2-Mini-UD-Q4_K_XL.gguf")
 
     assert read_paths == ["C:/models/Inkling-2-Mini-UD-Q4_K_XL.gguf"]
-    assert init_kwargs == {
-        "chat_format": (
-            "{{ messages }}{%- if add_generation_prompt -%}"
-            "{{- '<|message_model|><|content_text|>' -}}{%- endif -%}"
-        ),
-        "extra_template_arguments": {"reasoning_effort": "none"},
-    }
 
 
+@pytest.mark.parametrize("handler_kwargs", [{}, {"enable_thinking": True}])
 def test_inkling2_handler_kwargs_without_model_path_do_not_read_a_template(
-    load_nodes_module, monkeypatch
+    load_nodes_module, monkeypatch, handler_kwargs
 ):
     module = load_nodes_module()
 
@@ -165,10 +195,7 @@ def test_inkling2_handler_kwargs_without_model_path_do_not_read_a_template(
 
     monkeypatch.setattr(module, "read_gguf_chat_template", fail_read)
 
-    assert module._chat_handler_init_kwargs("inkling2", {}) == {
-        "chat_format": None,
-        "extra_template_arguments": {"reasoning_effort": "none"},
-    }
+    assert module._chat_handler_init_kwargs("inkling2", handler_kwargs)["chat_format"] is None
 
 
 def test_inkling2_handler_kwargs_raise_when_gguf_has_no_template(load_nodes_module, monkeypatch):
@@ -732,3 +759,33 @@ def test_model_manager_loads_inkling2_vision_with_answer_header_template(load_no
     assert call["chat_format"].startswith("TEMPLATE{%- if add_generation_prompt -%}")
     assert call["extra_template_arguments"] == {"reasoning_effort": "none"}
     assert dummy_llama.calls[0]["chat_format"] == "inkling2"
+
+
+def test_model_manager_loads_inkling2_vision_thinking_with_embedded_template(load_nodes_module, monkeypatch):
+    module = load_nodes_module()
+
+    class GenericHandler:
+        calls = []
+
+        def __init__(self, **kwargs):
+            self.calls.append(kwargs)
+
+    _prepare_vision_manager_test(module, monkeypatch, GenericHandler)
+    monkeypatch.setattr(module, "chat_handler_factory_map", {"inkling2": object()})
+    monkeypatch.setattr(module, "chat_handler_map", {"inkling2": "GenericMTMDChatHandler"})
+    monkeypatch.setattr(module, "chat_handler_class_registry", {"GenericMTMDChatHandler": GenericHandler})
+    manager = module.GGUFModelManager()
+
+    manager.load_model(
+        model_path="C:/models/Inkling-2-Mini-UD-Q4_K_XL.gguf",
+        mmproj_path="C:/models/mmproj-Inkling-2-Mini-BF16.gguf",
+        n_ctx=1024,
+        n_gpu_layers=0,
+        chat_handler_overrides={"inkling2": {"enable_thinking": True, "reasoning_effort": "medium"}},
+        vision_required=True,
+    )
+
+    call = GenericHandler.calls[0]
+    assert call["chat_format"] is None
+    assert call["extra_template_arguments"] == {"reasoning_effort": "medium"}
+    assert "enable_thinking" not in call

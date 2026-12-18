@@ -132,6 +132,7 @@ Currently supported formats:
 - Qwen4
 - Gemma 4
 - MiniCPM-V 4.6
+- Inkling 2
 
 Full nodes expose this as an optional UI setting. Simple nodes can override it in `config/simple_defaults.json`:
 
@@ -155,21 +156,15 @@ Full nodes expose this as an optional UI setting. Simple nodes can override it i
 },
 "minicpm-v-4.6": {
   "enable_thinking": false
+},
+"inkling2": {
+  "enable_thinking": false,
+  "reasoning_effort": "high",
+  "official_sampling_override": false
 }
 ```
 
 When disabled, the node asks the supported model/chat handler not to expose thinking output. This behavior still depends on the model, chat handler, and `llama-cpp-python` build, so some models may still emit internal channel text.
-
-Inkling 2 does not read `enable_thinking`. It always answers without thinking:
-the node runs its chat template at reasoning effort `none` and starts the
-answer in the prompt. Its Simple JSON entry has no `enable_thinking` or
-`reasoning_effort`:
-
-```json
-"inkling2": {
-  "official_sampling_override": false
-}
-```
 
 By default, the node does not automatically change sampling settings with
 thinking mode. For Qwen3.8, Qwen4, Gemma 4, and Inkling 2 recommended sampling values and their
@@ -189,6 +184,14 @@ config. Its default is `high` and it applies only when `enable_thinking` is
 true; with `enable_thinking: false` the model runs with reasoning effort `off`.
 Full nodes use `high` when their `enable_thinking` input is true. Qwen3.8
 `reasoning_effort` values are not used for Qwen4.
+
+For Inkling 2, `reasoning_effort` accepts `max`, `xhigh`, `high`, `medium`,
+`low`, or `minimal` in Simple JSON config. Its default is `high` and it applies
+only when `enable_thinking` is true; with `enable_thinking: false` the template
+runs at effort `none` and the node starts the answer in the prompt, so the
+model answers without thinking. Its thinking and answer are separated only by
+control tokens; the node keeps only the answer, but `stream_to_console` prints
+both joined. See [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
 
 Gemma 4 note:
 

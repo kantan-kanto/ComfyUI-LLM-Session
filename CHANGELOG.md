@@ -13,10 +13,13 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     The adapters apply to every generation of the model, summaries included,
     and are recorded in history `params`. See `ADVANCED_PARAMETERS.md`.
   - Inkling 2 (Inkling-2-Mini) runs in text-only and Vision mode. Its mmproj
-    is found automatically. It always answers without thinking, because its
-    thinking cannot be separated from the answer in the output text.
-    `"inkling2": {"official_sampling_override": true}` applies the sampling
-    values recorded in the GGUF. See `COMPATIBILITY.md`.
+    is found automatically. Thinking is off by default; `enable_thinking`
+    turns it on, and Simple JSON `inkling2.reasoning_effort` (`max` to
+    `minimal`, default `high`) sets its effort. Only the answer is kept as the
+    reply and in history; `stream_to_console` prints the thinking and the
+    answer joined. `"inkling2": {"official_sampling_override": true}` applies
+    the sampling values recorded in the GGUF. See `ADVANCED_PARAMETERS.md` and
+    `COMPATIBILITY.md`.
 - Changed
   - LoRA adapter GGUF files (`general.type` is `adapter`) are no longer listed
     in the model input.

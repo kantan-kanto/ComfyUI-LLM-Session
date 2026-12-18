@@ -207,6 +207,67 @@ def test_inkling2_text_builder_matches_embedded_template_with_answer_header(
     assert request["stop"] == []
 
 
+# Levels are those the Inkling 2 template prints for each effort name.
+@pytest.mark.parametrize(
+    ("builder_overrides", "expected_level"),
+    [
+        ({"inkling2": {"enable_thinking": True}}, "0.9"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "minimal"}}, "0.1"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "low"}}, "0.2"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "medium"}}, "0.7"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "xhigh"}}, "0.99"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "max"}}, "0.99"),
+        ({"inkling2": {"enable_thinking": True, "reasoning_effort": "none"}}, "0.9"),
+    ],
+)
+def test_inkling2_text_builder_with_thinking_ends_after_the_messages(
+    load_nodes_module, builder_overrides, expected_level
+):
+    module = load_nodes_module()
+
+    request = module._build_text_chat_request(
+        model_path=_INKLING2_MODEL_PATH,
+        mmproj_path=module._MMPROJ_NOT_REQUIRED,
+        messages=_QWEN4_MESSAGES,
+        text_chat_builder_overrides=builder_overrides,
+    )
+
+    # The template adds no assistant header; the model writes it and thinks first.
+    assert request is not None
+    assert request["prompt"] == (
+        "<|message_system|><|content_text|>SYS<|end_message|>"
+        f"<|message_system|><|content_text|>Thinking effort level: {expected_level}<|end_message|>"
+        "<|message_user|><|content_text|>U1<|end_message|>"
+        "<|message_model|><|content_text|>A1<|end_message|><|content_model_end_sampling|>"
+        "<|message_user|><|content_text|>U2<|end_message|>"
+    )
+
+
+def test_inkling2_summary_forced_override_turns_thinking_off(load_nodes_module):
+    module = load_nodes_module()
+
+    overrides = module._merge_text_chat_builder_overrides(
+        model_path=_INKLING2_MODEL_PATH,
+        base_overrides={"inkling2": {"enable_thinking": True, "reasoning_effort": "max"}},
+        forced_overrides_map=module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP,
+    )
+
+    request = module._build_text_chat_request(
+        model_path=_INKLING2_MODEL_PATH,
+        mmproj_path=None,
+        messages=[{"role": "user", "content": "Summarize."}],
+        text_chat_builder_overrides=overrides,
+    )
+
+    assert overrides["inkling2"]["enable_thinking"] is False
+    assert request is not None
+    assert request["prompt"] == (
+        _INKLING2_EFFORT
+        + "<|message_user|><|content_text|>Summarize.<|end_message|>"
+        "<|message_model|><|content_text|>"
+    )
+
+
 def test_qwen4_summary_forced_override_turns_thinking_off(load_nodes_module):
     module = load_nodes_module()
 
@@ -416,9 +477,44 @@ def test_recorded_qwen4_reasoning_effort_defaults_to_off_without_overrides(load_
     ) == "off"
 
 
+@pytest.mark.parametrize(
+    ("mmproj_path", "media_used", "expected"),
+    [
+        # Text-only turns use the text-builder settings.
+        (None, False, "none"),
+        # Vision turns use the chat-handler settings.
+        (None, True, "medium"),
+        ("C:/models/LLM/mmproj-Inkling-2-Mini-BF16.gguf", False, "medium"),
+    ],
+)
+def test_recorded_inkling2_reasoning_effort_matches_the_template_effort(
+    load_nodes_module, mmproj_path, media_used, expected
+):
+    module = load_nodes_module()
+
+    recorded = module._resolve_recorded_reasoning_effort(
+        model_path=_INKLING2_MODEL_PATH,
+        mmproj_path=mmproj_path,
+        media_used=media_used,
+        reasoning_effort="low",
+        chat_handler_overrides={"inkling2": {"enable_thinking": True, "reasoning_effort": "medium"}},
+        text_chat_builder_overrides={"inkling2": {"enable_thinking": False, "reasoning_effort": "medium"}},
+    )
+
+    assert recorded == expected
+
+
 def test_turn_execution_dependencies_inject_recorded_reasoning_effort_resolver(load_nodes_module):
     module = load_nodes_module()
 
     deps = module._build_turn_execution_dependencies()
 
     assert deps["resolve_recorded_reasoning_effort"] is module._resolve_recorded_reasoning_effort
+
+
+def test_turn_execution_dependencies_inject_inkling2_reasoning_separator(load_nodes_module):
+    module = load_nodes_module()
+
+    deps = module._build_turn_execution_dependencies()
+
+    assert deps["separate_token_reasoning"] is module._separate_inkling2_reasoning

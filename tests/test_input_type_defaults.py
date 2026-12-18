@@ -228,6 +228,50 @@ def test_simple_defaults_invalid_qwen4_reasoning_effort_warns_and_is_omitted(
     assert "Invalid qwen4.reasoning_effort; using high" in capsys.readouterr().out
 
 
+def test_simple_defaults_routes_inkling2_thinking_settings_to_family_overrides(
+    load_nodes_module, tmp_path
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "inkling2": {"enable_thinking": "true", "reasoning_effort": " Minimal "},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    expected = {"enable_thinking": True, "reasoning_effort": "minimal"}
+    assert defaults["chat_handler_overrides"]["inkling2"] == expected
+    assert defaults["text_chat_builder_overrides"]["inkling2"] == expected
+    # The Full-node default must not replace the explicit Simple value.
+    assert module._merge_enable_thinking_chat_handler_overrides(
+        defaults["chat_handler_overrides"], False
+    )["inkling2"] == expected
+
+
+@pytest.mark.parametrize("invalid_effort", ["none", "off", "maximum", 0.5])
+def test_simple_defaults_invalid_inkling2_reasoning_effort_warns_and_is_omitted(
+    load_nodes_module, tmp_path, capsys, invalid_effort
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps({"schema_version": 1, "inkling2": {"reasoning_effort": invalid_effort}}),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    assert "inkling2" not in defaults["chat_handler_overrides"]
+    assert "inkling2" not in defaults["text_chat_builder_overrides"]
+    assert "Invalid inkling2.reasoning_effort; using high" in capsys.readouterr().out
+
+
 def test_simple_qwen4_enable_thinking_wins_over_full_node_default(
     load_nodes_module, tmp_path
 ):

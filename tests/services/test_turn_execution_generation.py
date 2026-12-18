@@ -355,3 +355,53 @@ def test_execute_turn_returns_failure_on_non_ctx_error() -> None:
     assert result.generation_succeeded is False
     assert result.assistant_text == ""
     assert isinstance(result.error, RuntimeError)
+
+
+def _generation_result(text: str) -> GenerationRunResult:
+    return GenerationRunResult(
+        assistant_text=text,
+        gen_tokens=64,
+        turns_limit=12,
+        last_err=None,
+        succeeded=True,
+        non_ctx_error=False,
+    )
+
+
+def test_execute_turn_separates_token_reasoning_on_the_loaded_model_before_stripping() -> None:
+    service = TurnExecutionService()
+    mgr = DummyManager()
+    history = {"turns": [], "summary": {"enabled": False, "text": ""}, "meta": {}}
+    deps, _writes = _base_deps(history, run_generation_result=_generation_result("plan Answer"))
+    calls = []
+
+    def separate(llm, text):
+        calls.append(("separate", llm, text))
+        return text.replace("plan ", "")
+
+    def strip(text):
+        calls.append(("strip", text))
+        return text
+
+    deps["separate_token_reasoning"] = separate
+    deps["strip_reasoning_output"] = strip
+
+    result = service.execute_turn(_make_request(deps, mgr))
+
+    assert calls == [("separate", mgr.model, "plan Answer"), ("strip", "Answer")]
+    assert result.assistant_text == "Answer"
+    assert history["turns"][0]["assistant"] == {"text": "Answer"}
+
+
+def test_execute_turn_fails_when_token_reasoning_leaves_no_answer() -> None:
+    service = TurnExecutionService()
+    mgr = DummyManager()
+    history = {"turns": [], "summary": {"enabled": False, "text": ""}, "meta": {}}
+    deps, writes = _base_deps(history, run_generation_result=_generation_result("plan only"))
+    deps["separate_token_reasoning"] = lambda _llm, _text: ""
+
+    result = service.execute_turn(_make_request(deps, mgr))
+
+    assert result.generation_succeeded is False
+    assert result.assistant_text == ""
+    assert history["turns"] == []

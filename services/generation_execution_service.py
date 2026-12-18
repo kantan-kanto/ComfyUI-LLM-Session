@@ -193,6 +193,9 @@ class GenerationExecutionService:
         )
 
         assistant_text = generation_result.assistant_text
+        # Runs first: it matches the text against the context tokens as generated.
+        separate_token_reasoning = self._dep(deps, "separate_token_reasoning")
+        assistant_text = separate_token_reasoning(llm, assistant_text)
         if request.strip_assistant_before_reasoning_filter:
             assistant_text = assistant_text.strip()
 

@@ -77,6 +77,9 @@ _core_gguf_metadata = _import_layer_module("core.gguf_metadata")
 is_gguf_adapter = _core_gguf_metadata.is_gguf_adapter
 read_gguf_chat_template = _core_gguf_metadata.read_gguf_chat_template
 
+_core_reasoning_tokens = _import_layer_module("core.reasoning_tokens")
+split_answer_after_reasoning = _core_reasoning_tokens.split_answer_after_reasoning
+
 _core_runtime_container = _import_layer_module("core.runtime_container")
 RuntimeContainer = _core_runtime_container.RuntimeContainer
 
@@ -102,6 +105,7 @@ _core_logging_utils = _import_layer_module("core.logging_utils")
 log_error_safely = _core_logging_utils.log_error_safely
 get_module_logger = _core_logging_utils.get_module_logger
 LOG_LEVEL_MINIMAL = _core_logging_utils.LOG_LEVEL_MINIMAL
+LOG_LEVEL_DEBUG = _core_logging_utils.LOG_LEVEL_DEBUG
 
 # ============================================================================
 # Module Layout (for future file split)
@@ -159,10 +163,24 @@ _QWEN38_REASONING_EFFORT_VALUES = {"xhigh", "medium", "low"}
 # settings never conflict in the Qwen4 chat template.
 _QWEN4_REASONING_EFFORT_DEFAULT = "high"
 _QWEN4_REASONING_EFFORT_VALUES = {"xhigh", "high", "low"}
-# Inkling 2 separates thinking from the answer only with control tokens, which
-# never reach the output text. Writing the answer header into the prompt skips
-# thinking, so the template always runs at effort "none".
-_INKLING2_REASONING_EFFORT = "none"
+# Inkling 2 thinking-on efforts. With thinking off the template runs at "none"
+# and the answer header is written into the prompt, which skips thinking.
+_INKLING2_REASONING_EFFORT_DEFAULT = "high"
+_INKLING2_REASONING_EFFORT_OFF = "none"
+# The levels the Inkling 2 template prints for each effort name.
+_INKLING2_REASONING_EFFORT_LEVELS = {
+    "none": "0",
+    "minimal": "0.1",
+    "low": "0.2",
+    "medium": "0.7",
+    "high": "0.9",
+    "xhigh": "0.99",
+    "max": "0.99",
+}
+_INKLING2_REASONING_EFFORT_VALUES = set(_INKLING2_REASONING_EFFORT_LEVELS) - {_INKLING2_REASONING_EFFORT_OFF}
+# Thinking and the answer are separated only by these control tokens, which
+# never reach the output text; see _separate_inkling2_reasoning().
+_INKLING2_THINKING_MARKER = "<|content_thinking|>"
 _INKLING2_ANSWER_PREFIX = "<|message_model|><|content_text|>"
 _INKLING2_GENERATION_PROMPT = (
     "{%- if add_generation_prompt -%}{{- '" + _INKLING2_ANSWER_PREFIX + "' -}}{%- endif -%}"
@@ -554,6 +572,21 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
                 log_level_hint,
             )
 
+    # Inkling 2 effort is also a chat-template argument.
+    inkling2_overrides = config_obj.get("inkling2")
+    if isinstance(inkling2_overrides, dict) and "reasoning_effort" in inkling2_overrides:
+        requested_effort = str(inkling2_overrides.get("reasoning_effort") or "").strip().lower()
+        if requested_effort in _INKLING2_REASONING_EFFORT_VALUES:
+            chat_handler_overrides.setdefault("inkling2", {})["reasoning_effort"] = requested_effort
+            text_chat_builder_overrides.setdefault("inkling2", {})["reasoning_effort"] = requested_effort
+        else:
+            _simple_config_log(
+                f"Warning: Invalid inkling2.reasoning_effort; using {_INKLING2_REASONING_EFFORT_DEFAULT}. "
+                "Supported values: max, xhigh, high, medium, low, minimal. "
+                "Use inkling2.enable_thinking=false to turn thinking off.",
+                log_level_hint,
+            )
+
     # Best-effort type coercion + clamping (never raise)
     def _as_int(x, d):
         try:
@@ -887,8 +920,11 @@ CHAT_HANDLER_KWARGS_MAP = {
     "glm4.1v": {},
     "glm4.6v": {},
     "granite-docling": {},
-    # The template and its effort argument are added by _chat_handler_init_kwargs().
-    "inkling2": {},
+    # Translated into a template and its effort argument by _chat_handler_init_kwargs().
+    "inkling2": {
+        "enable_thinking": False,
+        "reasoning_effort": _INKLING2_REASONING_EFFORT_DEFAULT,
+    },
     "lfm2-vl": {},
     "lfm2.5-vl": {},
     "paddleocr": {},
@@ -912,8 +948,7 @@ OPTIONAL_CHAT_HANDLER_KWARGS = {
 
 TEXT_CHAT_BUILDER_CONFIG_MAP = {
     "gemma4": {"enable_thinking": False},
-    # Inkling 2 always answers without thinking; its builder reads no config.
-    "inkling2": {},
+    "inkling2": {"enable_thinking": False, "reasoning_effort": _INKLING2_REASONING_EFFORT_DEFAULT},
     "minicpm-v-4.6": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
@@ -922,6 +957,7 @@ TEXT_CHAT_BUILDER_CONFIG_MAP = {
 
 SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP = {
     "gemma4": {"enable_thinking": False},
+    "inkling2": {"enable_thinking": False},
     "minicpm-v-4.6": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
@@ -1183,11 +1219,21 @@ def _qwen4_template_reasoning_effort(enable_thinking: Any, reasoning_effort: Any
     return _QWEN4_REASONING_EFFORT_DEFAULT
 
 
+def _inkling2_template_reasoning_effort(enable_thinking: Any, reasoning_effort: Any) -> str:
+    """Return the Inkling 2 template effort; "none" whenever thinking is disabled."""
+    if not bool(enable_thinking):
+        return _INKLING2_REASONING_EFFORT_OFF
+    effort = str(reasoning_effort or "").strip().lower()
+    if effort in _INKLING2_REASONING_EFFORT_VALUES:
+        return effort
+    return _INKLING2_REASONING_EFFORT_DEFAULT
+
+
 def _inkling2_chat_template(model_path: str) -> str:
     """Return the model's GGUF template followed by the answer header.
 
     The Inkling 2 template ignores add_generation_prompt and leaves the assistant
-    header to the model, which would start by thinking.
+    header to the model, which would start by thinking. Used with thinking off.
     """
     template = read_gguf_chat_template(model_path)
     if not template:
@@ -1206,16 +1252,26 @@ def _chat_handler_init_kwargs(
     Its thinking settings are template arguments; only reasoning_effort is passed
     because the template rejects a conflicting enable_thinking/reasoning_effort pair.
 
-    Inkling 2 also uses GenericMTMDChatHandler, with the GGUF template read from
-    model_path and the answer header appended. Without model_path, as for the
-    import-time factories, chat_format stays None.
+    Inkling 2 also uses GenericMTMDChatHandler and receives only the resolved
+    reasoning_effort. With thinking on it renders the embedded template, which
+    leaves the assistant header to the model. With thinking off it gets the GGUF
+    template read from model_path with the answer header appended; without
+    model_path, as for the import-time factories, chat_format stays None.
     """
     init_kwargs = dict(handler_kwargs or {})
     if chat_format == "inkling2":
+        enable_thinking = init_kwargs.pop("enable_thinking", False)
+        effort = _inkling2_template_reasoning_effort(
+            enable_thinking,
+            init_kwargs.pop("reasoning_effort", None),
+        )
         template_arguments = dict(init_kwargs.pop("extra_template_arguments", None) or {})
-        template_arguments["reasoning_effort"] = _INKLING2_REASONING_EFFORT
+        template_arguments["reasoning_effort"] = effort
         init_kwargs["extra_template_arguments"] = template_arguments
-        init_kwargs["chat_format"] = _inkling2_chat_template(model_path) if model_path else None
+        if effort == _INKLING2_REASONING_EFFORT_OFF and model_path:
+            init_kwargs["chat_format"] = _inkling2_chat_template(model_path)
+        else:
+            init_kwargs["chat_format"] = None
         return init_kwargs
     if chat_format != "qwen4":
         return init_kwargs
@@ -1314,14 +1370,18 @@ def _resolve_recorded_reasoning_effort(
 ) -> Optional[str]:
     """Return the reasoning effort to save in turn history, or None if the model has none.
 
-    Qwen3.8 keeps its configured value. Qwen4 records the effort its chat template
-    received, read from the same settings as the prompt path that ran: chat
-    handler kwargs for Vision, text-builder config otherwise.
+    Qwen3.8 keeps its configured value. Qwen4 and Inkling 2 record the effort
+    their chat template received, read from the same settings as the prompt path
+    that ran: chat handler kwargs for Vision, text-builder config otherwise.
     """
     model_family = _detect_model_family(model_path or "")
     if model_family == "qwen3.8":
         return str(reasoning_effort or _QWEN38_REASONING_EFFORT_DEFAULT)
-    if model_family != "qwen4":
+    template_effort = {
+        "qwen4": _qwen4_template_reasoning_effort,
+        "inkling2": _inkling2_template_reasoning_effort,
+    }.get(model_family or "")
+    if template_effort is None:
         return None
 
     uses_chat_handler = bool(media_used) or mmproj_path not in (None, "", _MMPROJ_NOT_REQUIRED)
@@ -1332,7 +1392,7 @@ def _resolve_recorded_reasoning_effort(
             model_family,
             text_chat_builder_overrides=text_chat_builder_overrides,
         )
-    return _qwen4_template_reasoning_effort(
+    return template_effort(
         config.get("enable_thinking", False),
         config.get("reasoning_effort"),
     )
@@ -2266,14 +2326,22 @@ def _build_qwen4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, A
 
 
 def _build_inkling2_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
-    """Mirror the Inkling 2 GGUF template at effort "none", then open the answer.
+    """Mirror the Inkling 2 GGUF template; with thinking off, open the answer.
 
     The effort block comes after the leading system messages, as in the template.
+    With thinking on the prompt ends there, as the template does, and the model
+    writes its own header and thinks first. History keeps answers without
+    thinking, so assistant turns hold only their answer.
     No stop strings are returned: the turn ends with control tokens, which have no
     text, and generation stops at the <|content_model_end_sampling|> EOS token.
     """
+    effort = _inkling2_template_reasoning_effort(
+        config.get("enable_thinking", False),
+        config.get("reasoning_effort"),
+    )
     effort_block = (
-        "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+        "<|message_system|><|content_text|>Thinking effort level: "
+        f"{_INKLING2_REASONING_EFFORT_LEVELS[effort]}<|end_message|>"
     )
     role_tokens = {
         "system": "<|message_system|>",
@@ -2295,7 +2363,9 @@ def _build_inkling2_text_prompt(messages: List[Dict[str, Any]], config: dict[str
             prompt += "<|content_model_end_sampling|>"
     if not effort_emitted:
         prompt += effort_block
-    return prompt + _INKLING2_ANSWER_PREFIX, []
+    if effort == _INKLING2_REASONING_EFFORT_OFF:
+        prompt += _INKLING2_ANSWER_PREFIX
+    return prompt, []
 
 
 def _build_gemma4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
@@ -2544,6 +2614,57 @@ def _create_text_or_chat_completion(
     )
 
     return resp, bool(text_chat_request is not None)
+
+def _separate_inkling2_reasoning(llm: Any, assistant_text: str) -> str:
+    """Return only the answer of an Inkling 2 generation that thought first.
+
+    Inkling 2 marks its thinking and its answer only with control tokens, which
+    never reach the output text, so the split is found in the tokens the context
+    holds right after generation. Other models, and Inkling 2 output without
+    thinking, are returned unchanged.
+    """
+    if _detect_model_family(str(getattr(llm, "model_path", "") or "")) != "inkling2":
+        return assistant_text
+    log = get_module_logger("LLM Session Chat")
+    token_ids = _core_kv_state.context_token_ids(llm)
+    if not token_ids:
+        log(
+            "Warning: Inkling 2 context tokens are unavailable; "
+            "keeping the output as generated, which may include thinking.",
+            LOG_LEVEL_MINIMAL,
+        )
+        return assistant_text
+
+    def _tokens(text: str) -> List[int]:
+        return [int(token) for token in llm.tokenize(text.encode("utf-8"), add_bos=False, special=True)]
+
+    def _detokenize(ids: Any) -> str:
+        return llm.detokenize([int(token) for token in ids]).decode("utf-8", errors="replace")
+
+    split = split_answer_after_reasoning(
+        token_ids,
+        assistant_text,
+        _detokenize,
+        reasoning_marker=_tokens(_INKLING2_THINKING_MARKER)[0],
+        answer_header=_tokens(_INKLING2_ANSWER_PREFIX),
+    )
+    if split is None:
+        return assistant_text
+    if not split.answer.strip():
+        log(
+            "Warning: Inkling 2 stopped before answering; its thinking was not kept. "
+            "Raise max_tokens or lower inkling2.reasoning_effort.",
+            LOG_LEVEL_MINIMAL,
+        )
+    elif split.from_tokens:
+        log(
+            "Warning: Inkling 2 output did not start with its thinking; "
+            "the answer was decoded from the context tokens.",
+            LOG_LEVEL_MINIMAL,
+        )
+    log(f"Inkling 2 thinking removed: {len(split.reasoning)} chars", LOG_LEVEL_DEBUG)
+    return split.answer
+
 
 def _strip_reasoning_output(text: str) -> str:
     """Best-effort removal of exposed reasoning sections from model output."""
@@ -4300,6 +4421,7 @@ def _build_turn_execution_dependencies(
         "create_chat_completion_robust": _create_chat_completion_robust,
         "extract_stream_content": _extract_stream_content,
         "retry_kwargs_with_repeat_last_n_fallback": _retry_kwargs_with_repeat_last_n_fallback,
+        "separate_token_reasoning": _separate_inkling2_reasoning,
         "strip_reasoning_output": _strip_reasoning_output,
         "next_turn_id": _next_turn_id,
         "now_iso": _now_iso_jst,

@@ -67,6 +67,7 @@ class TurnExecutionDependencies(TypedDict):
     create_chat_completion_robust: Callable[..., Dict[str, Any]]
     extract_stream_content: Callable[[Any], str]
     retry_kwargs_with_repeat_last_n_fallback: Callable[[Dict[str, Any], int], Dict[str, Any]]
+    separate_token_reasoning: Callable[[Any, str], str]
     strip_reasoning_output: Callable[[str], str]
     next_turn_id: Callable[[Dict[str, Any]], int]
     now_iso: Callable[[], str]

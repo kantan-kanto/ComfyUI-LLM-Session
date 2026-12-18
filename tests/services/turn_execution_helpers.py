@@ -69,6 +69,7 @@ def _base_deps(history_ref, *, run_generation_result: GenerationRunResult):
         "create_chat_completion_robust": lambda *_args, **_kwargs: {"choices": [{"message": {"content": "unused"}}]},
         "extract_stream_content": lambda _chunk: "",
         "retry_kwargs_with_repeat_last_n_fallback": lambda kwargs, _n: dict(kwargs),
+        "separate_token_reasoning": lambda llm, text: text,
         "strip_reasoning_output": lambda text: text,
         "next_turn_id": lambda _history: 1,
         "now_iso": lambda: "2026-03-21T12:00:00+09:00",

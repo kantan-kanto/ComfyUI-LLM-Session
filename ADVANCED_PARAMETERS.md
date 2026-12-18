@@ -53,6 +53,43 @@ prompts. Changing it in Vision mode reloads the model. Full nodes use `high`
 when their `enable_thinking` input is true. Qwen4 does not read
 `qwen3.8.reasoning_effort`.
 
+## Inkling 2 Reasoning Effort
+
+Inkling 2 reads `reasoning_effort` from its own Simple-node JSON entry:
+
+```json
+{
+  "inkling2": {
+    "enable_thinking": true,
+    "reasoning_effort": "low"
+  }
+}
+```
+
+Supported values are `max`, `xhigh`, `high`, `medium`, `low`, and `minimal`.
+The chat template turns them into the effort levels `0.99`, `0.99`, `0.9`,
+`0.7`, `0.2`, and `0.1`. The default is `high`, which is also the model
+default. Invalid values, including `none`, produce a warning and are ignored,
+so `high` is used. To turn thinking off, set `enable_thinking` to `false`; the
+template then runs at effort `none` and the node starts the answer in the
+prompt, so the model does not think.
+
+The value is passed to the Inkling 2 chat template: as the `reasoning_effort`
+template argument of `GenericMTMDChatHandler` in Vision mode, and as the same
+`Thinking effort level: ...` system message in text-only prompts. Changing it
+in Vision mode reloads the model. Full nodes use `high` when their
+`enable_thinking` input is true.
+
+Inkling 2 separates its thinking from its answer only with control tokens,
+which do not appear in the output text. After each generation the node finds
+the answer in the tokens the context holds and keeps only the answer as the
+reply and in history. `stream_to_console` still prints the thinking and the
+answer joined without a separator. If generation stops before the answer
+starts, for example at `max_tokens`, the turn fails with an empty reply and a
+warning; raise `max_tokens` or lower the effort. The model card notes that
+Inkling 2 can think for a long time, and that even the lowest effort does not
+always stop it from thinking.
+
 ## LoRA Adapters
 
 Simple-node JSON can apply GGUF LoRA adapters to a model family. List them in
@@ -373,7 +410,8 @@ prompt signature.
 
 Saved turn parameters also contain `reasoning_effort` for models that use one:
 the configured value for Qwen3.8, and the effort the chat template received for
-Qwen4 (`off` when thinking is disabled). Other models do not record it.
+Qwen4 (`off` when thinking is disabled) and Inkling 2 (`none` when thinking is
+disabled). Other models do not record it.
 
 ### Other Advanced Parameters
 

@@ -411,29 +411,50 @@ effort to `off`.
 ### Inkling 2
 
 Inkling 2 normalizes to the canonical `inkling2` family (`inkling-2`,
-`inkling2`, `inkling_2`). Its thinking and answer are separated only by control
-tokens, which llama-cpp-python drops from the output text, so the node does not
-offer thinking. Both paths run the template at reasoning effort `none` and end
-the prompt with the answer header `<|message_model|><|content_text|>`:
+`inkling2`, `inkling_2`). Its effort is a chat-template argument, like Qwen4:
 
 ```python
-CHAT_HANDLER_KWARGS_MAP["inkling2"] = {}
-TEXT_CHAT_BUILDER_CONFIG_MAP["inkling2"] = {}
+CHAT_HANDLER_KWARGS_MAP["inkling2"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "high",
+}
+
+TEXT_CHAT_BUILDER_CONFIG_MAP["inkling2"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "high",
+}
+
+SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["inkling2"] = {
+    "enable_thinking": False,
+}
 ```
 
-Neither entry has `enable_thinking`, so the Full-node input and Simple config
-never reach Inkling 2, and no summary forced override is needed.
+Simple config writes validated `inkling2.reasoning_effort` values (`max`,
+`xhigh`, `high`, `medium`, `low`, `minimal`) into both override maps.
+`_inkling2_template_reasoning_effort()` resolves one effort for both paths:
+`none` when thinking is disabled, otherwise the configured effort.
 
-Vision mode uses `GenericMTMDChatHandler`. The Inkling 2 template ignores
-`add_generation_prompt`, so `_chat_handler_init_kwargs()` receives the model
-path, reads `tokenizer.chat_template` from the GGUF with
-`core.gguf_metadata.read_gguf_chat_template()`, and passes it with the answer
-header appended as `chat_format`, together with
-`extra_template_arguments={"reasoning_effort": "none"}`. The import-time
-factories have no model path and get `chat_format=None`; they only mark the
-family as available. The text-only builder reproduces the same template. It
-returns no stop strings: generation ends at the EOS token
+The template ignores `add_generation_prompt` and leaves the assistant header to
+the model. With thinking off, both paths end the prompt with the answer header
+`<|message_model|><|content_text|>`, so the model answers without thinking. In
+Vision mode `_chat_handler_init_kwargs()` receives the model path, reads
+`tokenizer.chat_template` from the GGUF with
+`core.gguf_metadata.read_gguf_chat_template()`, and passes it with that header
+appended as `chat_format`. With thinking on it passes `chat_format=None`, which
+renders the embedded template unchanged. Either way only
+`extra_template_arguments={"reasoning_effort": <effort>}` carries the effort.
+The import-time factories have no model path and get `chat_format=None`; they
+only mark the family as available. The text-only builder reproduces the same
+template and returns no stop strings: generation ends at the EOS token
 `<|content_model_end_sampling|>`.
+
+With thinking on, the thinking and the answer are separated only by control
+tokens, which llama-cpp-python drops from the output text. The node injects
+`_separate_inkling2_reasoning()` into services as the `separate_token_reasoning`
+dependency. Right after generation, before reasoning stripping, it reads the
+context tokens and uses `core.reasoning_tokens.split_answer_after_reasoning()`
+to keep the text after the first answer header that follows the last
+`<|content_thinking|>`. Other families pass through unchanged.
 
 ## Checklist For Adding A Model-Specific Parameter
 
