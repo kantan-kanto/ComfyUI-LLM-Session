@@ -73,6 +73,9 @@ tokenize_completion_prompt = _core_kv_state.tokenize_completion_prompt
 stable_prefix_len = _core_kv_state.stable_prefix_len
 prefill_prompt_prefix = _core_kv_state.prefill_prompt_prefix
 
+_core_context_window = _import_layer_module("core.context_window")
+context_turns_limit = _core_context_window.context_turns_limit
+
 _core_gguf_metadata = _import_layer_module("core.gguf_metadata")
 is_gguf_adapter = _core_gguf_metadata.is_gguf_adapter
 read_gguf_chat_template = _core_gguf_metadata.read_gguf_chat_template
@@ -2158,14 +2161,26 @@ def build_chat_messages(history: Dict[str, Any],
                         max_turns: Optional[int] = None,
                         summarize_old_history: bool = True,
                         system_prompt: str = "",
-                        image_max_pixels: Optional[int] = None) -> List[Dict[str, Any]]:
-    """Build chat-completion messages. Media is included only for this turn."""
+                        image_max_pixels: Optional[int] = None,
+                        summary_chunk_turns: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Build chat-completion messages. Media is included only for this turn.
+
+    With `summarize_old_history` and `summary_chunk_turns`, turns stay until a
+    summary covers them; see `core.context_window.context_turns_limit`.
+    """
     sys = (system_prompt or "").strip() or (history.get("system_prompt") or "").strip()
     summary = ""
     if summarize_old_history:
         summary = (history.get("summary") or {}).get("text") or ""
 
-    turns = _get_context_turns(history, max_turns=max_turns)
+    turns = _get_context_turns(
+        history,
+        max_turns=context_turns_limit(
+            max_turns,
+            summarize_old_history=bool(summarize_old_history),
+            summary_chunk_turns=summary_chunk_turns,
+        ),
+    )
 
     messages: List[Dict[str, Any]] = []
     if sys or summary.strip():
@@ -4246,7 +4261,11 @@ def _input_types_session_chat() -> dict:
                 int(session_chat_defaults["max_turns"]),
                 min_value=0,
                 max_value=200,
-                tooltip="Keep only the last N turns in live context. 0 means no prior turns.",
+                tooltip=(
+                    "Keep the last N turns in live context. With summarize_old_history, older turns "
+                    "stay until summarized, so up to N + summary_chunk_turns - 1 turns. "
+                    "0 means no prior turns."
+                ),
             ),
             "summarize_old_history": _ui_bool_input(
                 bool(session_chat_defaults["summarize_old_history"]),

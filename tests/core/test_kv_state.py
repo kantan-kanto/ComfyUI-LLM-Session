@@ -144,6 +144,25 @@ def test_build_kv_state_signature_ignores_summary_text_unless_summary_is_used(
     assert first == second
 
 
+def test_build_kv_state_signature_covers_unsummarized_turns_beyond_max_turns() -> None:
+    def history(first_turn):
+        return {
+            "turns": [first_turn, {"id": 2}, {"id": 3}],
+            "summary": {"enabled": True, "text": "sum"},
+        }
+
+    # With chunks of 2, the prompt holds up to 2 + 2 - 1 = 3 turns, so the
+    # oldest turn is part of the prefix the signature stands for.
+    chunked = {"max_turns": 2, "summary_chunk_turns": 2}
+    assert _signature(history=history({"id": 1}), **chunked) != _signature(
+        history=history({"id": 1, "text": "x"}), **chunked
+    )
+    # Without summarization the oldest turn has left the prompt.
+    assert _signature(
+        history=history({"id": 1}), summarize_old_history=False, **chunked
+    ) == _signature(history=history({"id": 1, "text": "x"}), summarize_old_history=False, **chunked)
+
+
 def test_build_kv_state_signature_uses_history_system_prompt_when_none_given() -> None:
     from_history = _signature(system_prompt="", history={"turns": [], "system_prompt": " saved "})
     given = _signature(system_prompt="saved", history={"turns": []})

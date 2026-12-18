@@ -77,6 +77,7 @@ def test_signature_is_built_from_request_settings(
             "n_gpu_layers": 12,
             "tensor_split": "1,1",
             "get_context_turns": deps["get_context_turns"],
+            "summary_chunk_turns": 3,
         }
     ]
 

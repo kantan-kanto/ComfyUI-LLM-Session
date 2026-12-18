@@ -6,6 +6,7 @@ import json
 import os
 from typing import Any, Callable, Dict, Optional, Sequence
 
+from .context_window import context_turns_limit
 from .logging_utils import (
     LOG_LEVEL_DEBUG,
     LOG_LEVEL_MINIMAL,
@@ -28,8 +29,16 @@ def build_kv_state_signature(
     n_gpu_layers: int,
     tensor_split: Optional[list[float]] = None,
     get_context_turns: Callable[..., Any],
+    summary_chunk_turns: Optional[int] = None,
 ) -> str:
-    turns_ctx = get_context_turns(history, max_turns=max_turns)
+    turns_ctx = get_context_turns(
+        history,
+        max_turns=context_turns_limit(
+            max_turns,
+            summarize_old_history=bool(summarize_old_history),
+            summary_chunk_turns=summary_chunk_turns,
+        ),
+    )
     summary_txt = ""
     if bool(summarize_old_history) and history.get("summary", {}).get("enabled", False):
         summary_txt = history.get("summary", {}).get("text", "") or ""

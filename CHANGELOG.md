@@ -25,6 +25,14 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     in the model input.
   - The `Unloading model:` log line also names the mmproj and LoRA adapters
     of the model being unloaded.
+  - With `summarize_old_history` on, turns beyond `max_turns` stay in the
+    prompt until a summary covers them, then leave it `summary_chunk_turns` at
+    a time, so the prompt holds up to `max_turns + summary_chunk_turns - 1`
+    turns. Before, the oldest turn left the prompt every turn and was missing
+    from both the prompt and the summary until the next summary. `KV_cache`
+    now matches the next turn except right after a summary is made; before,
+    hybrid models such as Qwen3.5 and Inkling 2 logged
+    `KV state: MISS (prefix changed)` every turn once `max_turns` was reached.
 
 ## [1.7.2] - 2026-12-11
 

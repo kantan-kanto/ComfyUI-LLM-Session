@@ -595,6 +595,7 @@ class TurnExecutionService:
             summarize_old_history=bool(request.summarize_old_history),
             system_prompt=effective_system_prompt,
             image_max_pixels=request.image_max_pixels,
+            summary_chunk_turns=request.summary_chunk_turns,
         )
         text_chat_request = build_text_chat_request(
             model_path=model_path,
@@ -877,6 +878,7 @@ class TurnExecutionService:
                 summarize_old_history=bool(request.summarize_old_history),
                 system_prompt=effective_system_prompt,
                 image_max_pixels=request.image_max_pixels,
+                summary_chunk_turns=request.summary_chunk_turns,
             )
             rebuilt_text_chat_request = build_text_chat_request(
                 model_path=model_path,

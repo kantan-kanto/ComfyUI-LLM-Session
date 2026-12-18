@@ -76,6 +76,36 @@ def test_execute_turn_passes_image_max_pixels_to_initial_and_retry_messages() ->
     assert observed_image_max_pixels == [1048576, 1048576]
 
 
+def test_execute_turn_passes_summary_chunk_turns_to_initial_and_retry_messages() -> None:
+    service = TurnExecutionService()
+    mgr = DummyManager()
+    history = {"turns": [], "summary": {"enabled": False, "text": ""}, "meta": {}}
+    deps, _writes = _base_deps(
+        history,
+        run_generation_result=GenerationRunResult(
+            assistant_text="assistant reply",
+            gen_tokens=64,
+            turns_limit=12,
+            last_err=None,
+            succeeded=True,
+            non_ctx_error=False,
+        ),
+    )
+    observed_windows = []
+    deps["build_chat_messages"] = lambda **kwargs: (
+        observed_windows.append((kwargs["max_turns"], kwargs["summary_chunk_turns"]))
+        or [{"role": "user", "content": "hello"}]
+    )
+    observed_generation = _capture_generation_kwargs(deps)
+    request = replace(_make_request(deps, mgr), max_turns=2, summary_chunk_turns=5)
+
+    result = service.execute_turn(request)
+    observed_generation["rebuild_messages_for_turns_limit"](1)
+
+    assert result.generation_succeeded is True
+    assert observed_windows == [(2, 5), (1, 5)]
+
+
 def test_execute_turn_uses_effective_system_prompt_for_initial_retry_and_kv_signature() -> None:
     service = TurnExecutionService()
     mgr = DummyManager()

@@ -45,6 +45,7 @@ class KvStateService:
             n_gpu_layers=int(request.n_gpu_layers),
             tensor_split=getattr(request, "tensor_split", None),
             get_context_turns=self._dep(deps, "get_context_turns"),
+            summary_chunk_turns=request.summary_chunk_turns,
         )
 
     def _prompt_prefix_plan(

@@ -114,6 +114,8 @@ External runtime dependencies:
   UI defaults, and option labels.
 - `core/turn_types.py`: shared dataclass result types.
 - `core/continue_rewrite.py`: language-aware rewrite of `continue` prompts.
+- `core/context_window.py`: how many past turns a prompt holds, shared by
+  prompt building and the KV state signature so both see the same turns.
 - `core/kv_state.py`: KV state signature/build/restore/save helpers, and the
   token-prefix helpers that find and prefill the prompt prefix the next turn
   shares. The node injects them into services as dependencies.

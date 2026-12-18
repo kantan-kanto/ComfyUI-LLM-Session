@@ -21,6 +21,7 @@ def kv_request(**overrides):
         "media": None,
         "max_turns": 4,
         "summarize_old_history": True,
+        "summary_chunk_turns": 3,
         "system_prompt": "sys",
         "n_ctx": 4096,
         "n_gpu_layers": 12,

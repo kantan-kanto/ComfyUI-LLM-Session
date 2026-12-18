@@ -263,6 +263,12 @@ handler. See [COMPATIBILITY.md](COMPATIBILITY.md) before relying on AUDIO input.
 ### summarize_old_history
 When enabled, older conversation turns are automatically summarized.
 
+Turns beyond `max_turns` stay in the prompt until a summary covers them, and
+then leave it together, `summary_chunk_turns` at a time. The prompt therefore
+holds up to `max_turns + summary_chunk_turns - 1` past turns, and its beginning
+changes only when a summary is made, so `KV_cache` matches the next turn on the
+other turns. When disabled, the prompt holds the last `max_turns` turns.
+
 ---
 
 ### summary_chunk_turns
@@ -306,7 +312,11 @@ turns on the same `LLM Session Chat` model, and with hybrid models such as
 Qwen3.5/3.6/3.8 and Qwen4, which otherwise evaluate the whole conversation
 again every turn. `LLM Dialogue Cycle` loads a separate model for each speaker,
 so for other models each speaker's context already holds its own conversation
-and the log shows `KV state: HIT (already in context, N tokens)`. For text-only prompts the node builds itself, the state is
+and the log shows `KV state: HIT (already in context, N tokens)`. On the turn
+after a summary is made, or after the oldest turn leaves the prompt when
+`summarize_old_history` is off, the beginning of the prompt has changed: hybrid
+models log `KV state: MISS (prefix changed)` and evaluate the whole prompt again,
+and other models reuse only the part before the change. For text-only prompts the node builds itself, the state is
 saved just before generation, at the end of the part the next turn will share.
 With an mmproj loaded, the state is saved after generation and is much larger;
 see `docs/known-issues.md`.
