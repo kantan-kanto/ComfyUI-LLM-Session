@@ -155,6 +155,58 @@ def test_qwen4_text_builder_matches_embedded_template(
     assert request["stop"] == ["<|im_end|>", "<|endoftext|>"]
 
 
+_INKLING2_MODEL_PATH = "C:/models/LLM/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+_INKLING2_EFFORT = "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+
+
+# Expected prompts are the Inkling-2-Mini GGUF chat template rendered with
+# llama-cpp-python's Jinja environment at reasoning_effort="none", followed by
+# the answer header that _INKLING2_GENERATION_PROMPT appends.
+@pytest.mark.parametrize(
+    ("messages", "expected_prompt"),
+    [
+        (
+            _QWEN4_MESSAGES,
+            "<|message_system|><|content_text|>SYS<|end_message|>"
+            + _INKLING2_EFFORT
+            + "<|message_user|><|content_text|>U1<|end_message|>"
+            "<|message_model|><|content_text|>A1<|end_message|><|content_model_end_sampling|>"
+            "<|message_user|><|content_text|>U2<|end_message|>"
+            "<|message_model|><|content_text|>",
+        ),
+        (
+            [{"role": "user", "content": [{"type": "text", "text": "U1"}]}],
+            _INKLING2_EFFORT
+            + "<|message_user|><|content_text|>U1<|end_message|>"
+            "<|message_model|><|content_text|>",
+        ),
+        (
+            [{"role": "system", "content": "SYS"}],
+            "<|message_system|><|content_text|>SYS<|end_message|>"
+            + _INKLING2_EFFORT
+            + "<|message_model|><|content_text|>",
+        ),
+    ],
+)
+def test_inkling2_text_builder_matches_embedded_template_with_answer_header(
+    load_nodes_module, messages, expected_prompt
+):
+    module = load_nodes_module()
+
+    request = module._build_text_chat_request(
+        model_path=_INKLING2_MODEL_PATH,
+        mmproj_path=module._MMPROJ_NOT_REQUIRED,
+        messages=messages,
+        text_chat_builder_overrides=None,
+    )
+
+    assert request is not None
+    assert request["model_family"] == "inkling2"
+    assert request["prompt"] == expected_prompt
+    # Control tokens end the turn; generation stops at the EOS token instead.
+    assert request["stop"] == []
+
+
 def test_qwen4_summary_forced_override_turns_thinking_off(load_nodes_module):
     module = load_nodes_module()
 

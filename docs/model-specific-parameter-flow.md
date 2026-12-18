@@ -1,7 +1,7 @@
 # Model-Specific Parameter Flow
 
 - Status: Canonical
-- Last reviewed: 2026-12-05
+- Last reviewed: 2026-12-18
 - Update when: Model-family maps or parameter precedence behavior changes.
 
 This document defines the implementation rules for model-family-specific
@@ -407,6 +407,33 @@ SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["qwen4"] = {
 builder reproduces the same template: an effort-only system block, the messages,
 and `<think>` or `<think></think>` at the end. Summary generation forces the
 effort to `off`.
+
+### Inkling 2
+
+Inkling 2 normalizes to the canonical `inkling2` family (`inkling-2`,
+`inkling2`, `inkling_2`). Its thinking and answer are separated only by control
+tokens, which llama-cpp-python drops from the output text, so the node does not
+offer thinking. Both paths run the template at reasoning effort `none` and end
+the prompt with the answer header `<|message_model|><|content_text|>`:
+
+```python
+CHAT_HANDLER_KWARGS_MAP["inkling2"] = {}
+TEXT_CHAT_BUILDER_CONFIG_MAP["inkling2"] = {}
+```
+
+Neither entry has `enable_thinking`, so the Full-node input and Simple config
+never reach Inkling 2, and no summary forced override is needed.
+
+Vision mode uses `GenericMTMDChatHandler`. The Inkling 2 template ignores
+`add_generation_prompt`, so `_chat_handler_init_kwargs()` receives the model
+path, reads `tokenizer.chat_template` from the GGUF with
+`core.gguf_metadata.read_gguf_chat_template()`, and passes it with the answer
+header appended as `chat_format`, together with
+`extra_template_arguments={"reasoning_effort": "none"}`. The import-time
+factories have no model path and get `chat_format=None`; they only mark the
+family as available. The text-only builder reproduces the same template. It
+returns no stop strings: generation ends at the EOS token
+`<|content_model_end_sampling|>`.
 
 ## Checklist For Adding A Model-Specific Parameter
 

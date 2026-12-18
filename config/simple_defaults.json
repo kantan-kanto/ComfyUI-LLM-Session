@@ -43,5 +43,8 @@
   "gemma4": {
     "enable_thinking": false,
     "official_sampling_override": false
+  },
+  "inkling2": {
+    "official_sampling_override": false
   }
 }

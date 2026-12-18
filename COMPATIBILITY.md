@@ -136,6 +136,22 @@ The node leaves the template's `preserve_thinking` default unchanged and does
 not support video input. MTP speculative decoding and the real-runtime
 KV-cache behavior of the hybrid Qwen4 architecture have not been tested.
 
+Inkling 2 (Inkling-2-Mini) needs a JamePeng build whose llama.cpp supports the
+`inkling2_loop` architecture and the `inkling2v` projector, and whose
+`GenericMTMDChatHandler` knows the Inkling 2 image placeholder; `0.4.10`
+includes all three. Files whose names contain `inkling-2`, `inkling2`, or
+`inkling_2` form the `inkling2` family, and an mmproj such as
+`mmproj-Inkling-2-Mini-BF16.gguf` is found automatically. Inkling 2 always
+answers without thinking: its thinking and answer are separated only by control
+tokens, which do not reach the output text, so the node runs the chat template
+at reasoning effort `none` and starts the answer in the prompt. Vision mode
+reads the template from the model GGUF and adds that answer start to it.
+Images are accepted in user messages only, as the template requires. The
+model card reports weaker quality outside English. Inkling-2-Mini UD-Q4_K_XL
+has been manually confirmed in ComfyUI with `0.4.10`: model listing and mmproj
+auto-detection, multi-turn Japanese chat, image input, and state reuse with
+`runtime_cache=KV_cache`.
+
 GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
 `ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`
 and `eval(active_loras=...)`; `0.4.10` has both. The adapter must be made for

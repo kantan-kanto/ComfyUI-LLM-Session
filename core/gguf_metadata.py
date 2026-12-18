@@ -1,10 +1,11 @@
-# Read the general.* metadata at the start of a GGUF file without loading tensors.
+# Read GGUF metadata (general.* values, the chat template) without loading tensors.
 from __future__ import annotations
 
 import struct
-from typing import Any, BinaryIO, Dict
+from typing import Any, BinaryIO, Dict, Optional
 
 GGUF_MAGIC = b"GGUF"
+CHAT_TEMPLATE_KEY = "tokenizer.chat_template"
 
 _TYPE_STRING = 8
 _TYPE_ARRAY = 9
@@ -69,6 +70,44 @@ def _read_value(f: BinaryIO, value_type: int) -> Any:
     return struct.unpack(fmt, _read_exact(f, struct.calcsize(fmt)))[0]
 
 
+def _read_kv_count(f: BinaryIO) -> int:
+    """Check the GGUF header and return its key-value count."""
+    if _read_exact(f, 4) != GGUF_MAGIC:
+        raise ValueError("Not a GGUF file")
+    version = _read_u32(f)
+    if version < 2:
+        raise ValueError(f"Unsupported GGUF version: {version}")
+    _read_u64(f)  # tensor count
+    return _read_u64(f)
+
+
+def _skip_string(f: BinaryIO) -> None:
+    # Tokenizer vocabularies hold any length, so only the length is read.
+    f.seek(_read_u64(f), 1)
+
+
+def _skip_value(f: BinaryIO, value_type: int) -> None:
+    if value_type == _TYPE_STRING:
+        _skip_string(f)
+        return
+    if value_type == _TYPE_ARRAY:
+        item_type = _read_u32(f)
+        count = _read_u64(f)
+        if item_type == _TYPE_STRING:
+            for _ in range(count):
+                _skip_string(f)
+            return
+        fmt = _SCALAR_FORMATS.get(item_type)
+        if fmt is None:
+            raise ValueError(f"Unsupported GGUF array item type: {item_type}")
+        f.seek(count * struct.calcsize(fmt), 1)
+        return
+    fmt = _SCALAR_FORMATS.get(value_type)
+    if fmt is None:
+        raise ValueError(f"Unsupported GGUF value type: {value_type}")
+    f.seek(struct.calcsize(fmt), 1)
+
+
 def read_gguf_general_metadata(path: str) -> Dict[str, Any]:
     """Return the general.* values at the start of a GGUF file.
 
@@ -78,13 +117,7 @@ def read_gguf_general_metadata(path: str) -> Dict[str, Any]:
     """
     metadata: Dict[str, Any] = {}
     with open(path, "rb") as f:
-        if _read_exact(f, 4) != GGUF_MAGIC:
-            raise ValueError("Not a GGUF file")
-        version = _read_u32(f)
-        if version < 2:
-            raise ValueError(f"Unsupported GGUF version: {version}")
-        _read_u64(f)  # tensor count
-        kv_count = _read_u64(f)
+        kv_count = _read_kv_count(f)
         for _ in range(min(kv_count, _MAX_GENERAL_KEYS)):
             key = _read_string(f)
             if not key.startswith("general."):
@@ -93,6 +126,26 @@ def read_gguf_general_metadata(path: str) -> Dict[str, Any]:
             if value is not None:
                 metadata[key] = value
     return metadata
+
+
+def read_gguf_chat_template(path: str) -> Optional[str]:
+    """Return the tokenizer.chat_template string, or None when the file has none.
+
+    The template follows the tokenizer vocabulary, so every value before it is
+    skipped without being decoded. Raises OSError or ValueError when the file
+    cannot be read as GGUF version 2 or later.
+    """
+    with open(path, "rb") as f:
+        kv_count = _read_kv_count(f)
+        for _ in range(kv_count):
+            key = _read_string(f)
+            value_type = _read_u32(f)
+            if key == CHAT_TEMPLATE_KEY:
+                if value_type != _TYPE_STRING:
+                    raise ValueError(f"{CHAT_TEMPLATE_KEY} is not a string")
+                return _read_string(f)
+            _skip_value(f, value_type)
+    return None
 
 
 def is_gguf_adapter(path: str) -> bool:

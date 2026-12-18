@@ -75,6 +75,7 @@ prefill_prompt_prefix = _core_kv_state.prefill_prompt_prefix
 
 _core_gguf_metadata = _import_layer_module("core.gguf_metadata")
 is_gguf_adapter = _core_gguf_metadata.is_gguf_adapter
+read_gguf_chat_template = _core_gguf_metadata.read_gguf_chat_template
 
 _core_runtime_container = _import_layer_module("core.runtime_container")
 RuntimeContainer = _core_runtime_container.RuntimeContainer
@@ -158,7 +159,15 @@ _QWEN38_REASONING_EFFORT_VALUES = {"xhigh", "medium", "low"}
 # settings never conflict in the Qwen4 chat template.
 _QWEN4_REASONING_EFFORT_DEFAULT = "high"
 _QWEN4_REASONING_EFFORT_VALUES = {"xhigh", "high", "low"}
-_OFFICIAL_SAMPLING_OVERRIDE_FAMILIES = ("qwen3.8", "qwen4", "gemma4")
+# Inkling 2 separates thinking from the answer only with control tokens, which
+# never reach the output text. Writing the answer header into the prompt skips
+# thinking, so the template always runs at effort "none".
+_INKLING2_REASONING_EFFORT = "none"
+_INKLING2_ANSWER_PREFIX = "<|message_model|><|content_text|>"
+_INKLING2_GENERATION_PROMPT = (
+    "{%- if add_generation_prompt -%}{{- '" + _INKLING2_ANSWER_PREFIX + "' -}}{%- endif -%}"
+)
+_OFFICIAL_SAMPLING_OVERRIDE_FAMILIES = ("qwen3.8", "qwen4", "gemma4", "inkling2")
 _OFFICIAL_SAMPLING_PROFILES = {
     "qwen3.8-thinking": {
         "generation": {"temperature": 1.0, "top_p": 0.95, "repeat_penalty": 1.0},
@@ -179,6 +188,11 @@ _OFFICIAL_SAMPLING_PROFILES = {
     "gemma4": {
         "generation": {"temperature": 1.0, "top_p": 0.95},
         "advanced": {"top_k": 64},
+    },
+    # general.sampling.* in the Inkling-2-Mini GGUF.
+    "inkling2": {
+        "generation": {"temperature": 1.0, "top_p": 1.0, "repeat_penalty": 1.0},
+        "advanced": {"top_k": 0, "min_p": 0.0},
     },
 }
 _QWEN38_REASONING_INSTRUCTIONS = {
@@ -838,6 +852,7 @@ chat_handler_map = {
     "glm4.1v": "GLM41VChatHandler",
     "glm4.6v": "GLM46VChatHandler",
     "granite-docling": "GraniteDoclingChatHandler",
+    "inkling2": "GenericMTMDChatHandler",
     "lfm2-vl": "LFM2VLChatHandler",
     "lfm2.5-vl": "LFM25VLChatHandler",
     "paddleocr": "PaddleOCRChatHandler",
@@ -872,6 +887,8 @@ CHAT_HANDLER_KWARGS_MAP = {
     "glm4.1v": {},
     "glm4.6v": {},
     "granite-docling": {},
+    # The template and its effort argument are added by _chat_handler_init_kwargs().
+    "inkling2": {},
     "lfm2-vl": {},
     "lfm2.5-vl": {},
     "paddleocr": {},
@@ -895,6 +912,8 @@ OPTIONAL_CHAT_HANDLER_KWARGS = {
 
 TEXT_CHAT_BUILDER_CONFIG_MAP = {
     "gemma4": {"enable_thinking": False},
+    # Inkling 2 always answers without thinking; its builder reads no config.
+    "inkling2": {},
     "minicpm-v-4.6": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
@@ -1010,6 +1029,9 @@ normalized_chat_format_map = {
     "glm-4.6v": "glm4.6v",
     "granitedocling": "granite-docling",
     "granite-docling": "granite-docling",
+    "inkling-2": "inkling2",
+    "inkling2": "inkling2",
+    "inkling_2": "inkling2",
     "lfm2-vl": "lfm2-vl",
     "lfm2vl": "lfm2-vl",
     "lfm2.5-vl": "lfm2.5-vl",
@@ -1161,14 +1183,40 @@ def _qwen4_template_reasoning_effort(enable_thinking: Any, reasoning_effort: Any
     return _QWEN4_REASONING_EFFORT_DEFAULT
 
 
-def _chat_handler_init_kwargs(chat_format: Optional[str], handler_kwargs: Dict[str, Any]) -> Dict[str, Any]:
+def _inkling2_chat_template(model_path: str) -> str:
+    """Return the model's GGUF template followed by the answer header.
+
+    The Inkling 2 template ignores add_generation_prompt and leaves the assistant
+    header to the model, which would start by thinking.
+    """
+    template = read_gguf_chat_template(model_path)
+    if not template:
+        raise RuntimeError(f"Inkling 2 chat template not found in GGUF: {model_path}")
+    return template + _INKLING2_GENERATION_PROMPT
+
+
+def _chat_handler_init_kwargs(
+    chat_format: Optional[str],
+    handler_kwargs: Dict[str, Any],
+    model_path: Optional[str] = None,
+) -> Dict[str, Any]:
     """Translate per-family handler settings into constructor kwargs.
 
     Qwen4 uses GenericMTMDChatHandler, which renders the GGUF-embedded template.
     Its thinking settings are template arguments; only reasoning_effort is passed
     because the template rejects a conflicting enable_thinking/reasoning_effort pair.
+
+    Inkling 2 also uses GenericMTMDChatHandler, with the GGUF template read from
+    model_path and the answer header appended. Without model_path, as for the
+    import-time factories, chat_format stays None.
     """
     init_kwargs = dict(handler_kwargs or {})
+    if chat_format == "inkling2":
+        template_arguments = dict(init_kwargs.pop("extra_template_arguments", None) or {})
+        template_arguments["reasoning_effort"] = _INKLING2_REASONING_EFFORT
+        init_kwargs["extra_template_arguments"] = template_arguments
+        init_kwargs["chat_format"] = _inkling2_chat_template(model_path) if model_path else None
+        return init_kwargs
     if chat_format != "qwen4":
         return init_kwargs
     enable_thinking = init_kwargs.pop("enable_thinking", False)
@@ -1224,8 +1272,8 @@ def _resolve_official_sampling_turn_kwargs(
             if isinstance(family_overrides, dict) and "enable_thinking" in family_overrides:
                 enable_thinking = bool(family_overrides.get("enable_thinking"))
         profile_name = f"{model_family}-thinking" if enable_thinking else f"{model_family}-non-thinking"
-    elif model_family == "gemma4":
-        profile_name = "gemma4"
+    elif model_family in ("gemma4", "inkling2"):
+        profile_name = model_family
     else:
         return resolved
 
@@ -2217,6 +2265,39 @@ def _build_qwen4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, A
     return prompt, ["<|im_end|>", "<|endoftext|>"]
 
 
+def _build_inkling2_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
+    """Mirror the Inkling 2 GGUF template at effort "none", then open the answer.
+
+    The effort block comes after the leading system messages, as in the template.
+    No stop strings are returned: the turn ends with control tokens, which have no
+    text, and generation stops at the <|content_model_end_sampling|> EOS token.
+    """
+    effort_block = (
+        "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+    )
+    role_tokens = {
+        "system": "<|message_system|>",
+        "user": "<|message_user|>",
+        "assistant": "<|message_model|>",
+    }
+    prompt = ""
+    effort_emitted = False
+    for message in messages:
+        role = str((message or {}).get("role") or "")
+        if role not in role_tokens:
+            continue
+        if not effort_emitted and role != "system":
+            prompt += effort_block
+            effort_emitted = True
+        content = _message_content_to_text((message or {}).get("content"))
+        prompt += f"{role_tokens[role]}<|content_text|>{content}<|end_message|>"
+        if role == "assistant":
+            prompt += "<|content_model_end_sampling|>"
+    if not effort_emitted:
+        prompt += effort_block
+    return prompt + _INKLING2_ANSWER_PREFIX, []
+
+
 def _build_gemma4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
     system_parts: List[str] = []
     turns: List[tuple[str, str]] = []
@@ -2307,6 +2388,15 @@ def _build_text_chat_request(
         }
     if model_family == "qwen4":
         prompt, stop = _build_qwen4_text_prompt(messages, config)
+        return {
+            "mode": "completion",
+            "model_family": model_family,
+            "prompt": prompt,
+            "stop": stop,
+            "config": config,
+        }
+    if model_family == "inkling2":
+        prompt, stop = _build_inkling2_text_prompt(messages, config)
         return {
             "mode": "completion",
             "model_family": model_family,
@@ -3123,7 +3213,11 @@ class GGUFModelManager:
                         chat_handler = _instantiate_chat_handler(
                             handler_cls,
                             mmproj_path,
-                            _chat_handler_init_kwargs(model_family, active_chat_handler_kwargs),
+                            _chat_handler_init_kwargs(
+                                model_family,
+                                active_chat_handler_kwargs,
+                                model_path=model_path,
+                            ),
                         )
                         chat_format = model_family
                         use_vision = True

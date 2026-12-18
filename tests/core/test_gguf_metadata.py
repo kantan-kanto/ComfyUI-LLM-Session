@@ -4,7 +4,7 @@ import struct
 
 import pytest
 
-from core.gguf_metadata import is_gguf_adapter, read_gguf_general_metadata
+from core.gguf_metadata import is_gguf_adapter, read_gguf_chat_template, read_gguf_general_metadata
 
 
 def _string(value: str) -> bytes:
@@ -171,3 +171,53 @@ def test_read_gguf_general_metadata_reads_gguf_version_2(tmp_path) -> None:
     path = _gguf(tmp_path, _kv_string("general.type", "adapter"), version=2)
 
     assert read_gguf_general_metadata(path) == {"general.type": "adapter"}
+
+
+def test_read_gguf_chat_template_skips_every_value_type_before_the_template(tmp_path) -> None:
+    path = _gguf(
+        tmp_path,
+        _kv_string("general.architecture", "inkling2_loop"),
+        _kv_u32("inkling2_loop.block_count", 24),
+        _kv_string_array("tokenizer.ggml.tokens", ["<|a|>", "b" * 300]),
+        _kv_f32_array("tokenizer.ggml.scores", [1.0, 2.0]),
+        _kv_string("tokenizer.chat_template", "{{ messages }}"),
+        _kv_string("general.basename", "after"),
+    )
+
+    assert read_gguf_chat_template(path) == "{{ messages }}"
+
+
+def test_read_gguf_chat_template_returns_none_without_template(tmp_path) -> None:
+    path = _gguf(tmp_path, _kv_string("general.type", "mmproj"), _kv_u32("clip.vision.image_size", 640))
+
+    assert read_gguf_chat_template(path) is None
+
+
+def test_read_gguf_chat_template_rejects_non_string_template(tmp_path) -> None:
+    path = _gguf(tmp_path, _kv_u32("tokenizer.chat_template", 1))
+
+    with pytest.raises(ValueError, match="tokenizer.chat_template is not a string"):
+        read_gguf_chat_template(path)
+
+
+@pytest.mark.parametrize(
+    "kv",
+    [
+        _string("general.x") + struct.pack("<I", 13),
+        _string("general.x") + struct.pack("<I", 9) + struct.pack("<IQ", 9, 1),
+    ],
+    ids=["unknown-value-type", "nested-array"],
+)
+def test_read_gguf_chat_template_rejects_unknown_types(tmp_path, kv) -> None:
+    path = _gguf(tmp_path, kv)
+
+    with pytest.raises(ValueError, match="Unsupported GGUF"):
+        read_gguf_chat_template(path)
+
+
+def test_read_gguf_chat_template_rejects_non_gguf_file(tmp_path) -> None:
+    path = tmp_path / "model.gguf"
+    path.write_bytes(b"NOPE" + b"\0" * 20)
+
+    with pytest.raises(ValueError, match="Not a GGUF file"):
+        read_gguf_chat_template(str(path))

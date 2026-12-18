@@ -12,6 +12,11 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     `"qwen4": {"lora_adapters": [{"path": "...-LoRA.gguf", "scale": 1.0}]}`.
     The adapters apply to every generation of the model, summaries included,
     and are recorded in history `params`. See `ADVANCED_PARAMETERS.md`.
+  - Inkling 2 (Inkling-2-Mini) runs in text-only and Vision mode. Its mmproj
+    is found automatically. It always answers without thinking, because its
+    thinking cannot be separated from the answer in the output text.
+    `"inkling2": {"official_sampling_override": true}` applies the sampling
+    values recorded in the GGUF. See `COMPATIBILITY.md`.
 - Changed
   - LoRA adapter GGUF files (`general.type` is `adapter`) are no longer listed
     in the model input.

@@ -276,6 +276,7 @@ def test_simple_defaults_reads_model_specific_official_sampling_overrides(
         "qwen3.8": True,
         "qwen4": False,
         "gemma4": True,
+        "inkling2": False,
     }
 
 
@@ -292,6 +293,7 @@ def test_simple_defaults_disables_official_sampling_overrides_by_default(
         "qwen3.8": False,
         "qwen4": False,
         "gemma4": False,
+        "inkling2": False,
     }
 
 
@@ -459,6 +461,33 @@ def test_official_sampling_override_uses_qwen4_family_thinking_mode(
     assert resolved["repeat_penalty"] == 1.0
     assert resolved["advanced_generation_kwargs"]["top_k"] == 20
     assert resolved["advanced_generation_kwargs"]["present_penalty"] == expected_present_penalty
+
+
+def test_official_sampling_override_uses_inkling2_gguf_sampling_defaults(load_nodes_module):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    resolved = module._resolve_official_sampling_turn_kwargs(
+        model="Inkling-2-Mini-UD-Q4_K_XL.gguf",
+        turn_kwargs={
+            "temperature": 0.2,
+            "top_p": 0.4,
+            "repeat_penalty": 1.4,
+            "advanced_generation_kwargs": {"seed": 7, "present_penalty": 0.5},
+        },
+        official_sampling_overrides={"inkling2": True},
+    )
+
+    assert resolved["official_sampling_profile"] == "inkling2"
+    assert resolved["temperature"] == 1.0
+    assert resolved["top_p"] == 1.0
+    assert resolved["repeat_penalty"] == 1.0
+    # The GGUF names no presence penalty, so a configured one is kept.
+    assert resolved["advanced_generation_kwargs"] == {
+        "seed": 7,
+        "present_penalty": 0.5,
+        "top_k": 0,
+        "min_p": 0.0,
+    }
 
 
 def test_dialogue_cycle_resolves_official_sampling_per_model(load_nodes_module):
