@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.7.2
+**Version:** 1.8.0
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -255,6 +255,7 @@ builds for the required chat handlers.
 - Gemma 4 (E2B / E4B / 12B / 26B-A4B / 31B)
 - GLM-4.6V Flash*
 - gpt-oss
+- Inkling 2 Mini*
 - Llama 3.1 Instruct (8B / 70B)
 - LLaVA
 - MiniCPM-V 2.6
@@ -283,10 +284,15 @@ embedded in the GGUF file. Qwen4 needs a JamePeng `llama-cpp-python` build whose
 llama.cpp supports the `qwen4exp` architecture. Split GGUF files such as
 `-00001-of-00002.gguf` appear once in the model list; select that first file.
 
+Inkling 2 reads its chat template from the GGUF file and needs a JamePeng
+`llama-cpp-python` build whose llama.cpp supports the `inkling2_loop`
+architecture. Text-only and Vision chat have been manually confirmed in ComfyUI,
+with thinking on and off.
+
 ### MoE Models
 
 - MoE models can work depending on backend support
-- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, and Gemma4-26B-A4B confirmed working
+- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, Gemma4-26B-A4B, and Inkling-2-Mini confirmed working
 - Mixtral GGUF may fail to load depending on llama.cpp / llama-cpp-python build
 
 ### Vision Models
@@ -359,6 +365,9 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.7.2
+### Current Version: 1.8.0
 
-- LLM Session Chat and LLM Session Chat (Simple) no longer fail with `got an unexpected keyword argument` when another frontend extension adds its own value to every node (for example `speak_and_recognation`). Such values are ignored and their names are logged.
+- Inkling 2 (Inkling-2-Mini) runs in text-only and Vision mode, with thinking off by default. With `enable_thinking`, only the answer is kept as the reply and in history; Simple JSON `inkling2.reasoning_effort` sets the effort.
+- Simple nodes can apply GGUF LoRA adapters to a model family through `lora_adapters` in its JSON entry.
+- With `summarize_old_history` on, turns stay in the prompt until a summary covers them, so `KV_cache` matches the next turn except right after a summary.
+- See [CHANGELOG.md](CHANGELOG.md), [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.

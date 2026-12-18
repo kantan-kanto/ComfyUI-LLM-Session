@@ -152,8 +152,8 @@ Images are accepted in user messages only, as the template requires. The
 model card reports weaker quality outside English. Inkling-2-Mini UD-Q4_K_XL
 has been manually confirmed in ComfyUI with `0.4.10`: model listing and mmproj
 auto-detection, multi-turn Japanese chat, image input, and state reuse with
-`runtime_cache=KV_cache`, all with thinking off. Thinking on has not been
-confirmed in ComfyUI.
+`runtime_cache=KV_cache`, with thinking off and on. With thinking on, replies
+and history held only the answer, and summaries were made without thinking.
 
 GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
 `ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`

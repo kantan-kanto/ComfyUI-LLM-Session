@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.8.0] - 2026-12-18
 
 - Added
   - Simple nodes can apply GGUF LoRA adapters to a model family through
