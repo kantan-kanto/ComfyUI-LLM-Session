@@ -309,6 +309,7 @@ def test_simple_defaults_reads_model_specific_official_sampling_overrides(
                 "schema_version": 1,
                 "qwen3.8": {"official_sampling_override": True},
                 "gemma4": {"official_sampling_override": "true"},
+                "muse-glimmer": {"official_sampling_override": True},
             }
         ),
         encoding="utf-8",
@@ -321,6 +322,7 @@ def test_simple_defaults_reads_model_specific_official_sampling_overrides(
         "qwen4": False,
         "gemma4": True,
         "inkling2": False,
+        "muse-glimmer": True,
     }
 
 
@@ -338,7 +340,30 @@ def test_simple_defaults_disables_official_sampling_overrides_by_default(
         "qwen4": False,
         "gemma4": False,
         "inkling2": False,
+        "muse-glimmer": False,
     }
+
+
+def test_official_sampling_override_uses_muse_glimmer_gguf_sampling_defaults(load_nodes_module):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    resolved = module._resolve_official_sampling_turn_kwargs(
+        model="Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+        turn_kwargs={
+            "temperature": 0.2,
+            "top_p": 0.4,
+            "repeat_penalty": 1.4,
+            "advanced_generation_kwargs": {"seed": 7, "min_p": 0.1},
+        },
+        official_sampling_overrides={"muse-glimmer": True},
+    )
+
+    assert resolved["official_sampling_profile"] == "muse-glimmer"
+    assert resolved["temperature"] == 1.0
+    assert resolved["top_p"] == 0.95
+    # The GGUF names no repeat or min-p setting, so configured ones are kept.
+    assert resolved["repeat_penalty"] == 1.4
+    assert resolved["advanced_generation_kwargs"] == {"seed": 7, "min_p": 0.1, "top_k": 64}
 
 
 def test_official_sampling_override_uses_qwen38_thinking_mode(load_nodes_module):

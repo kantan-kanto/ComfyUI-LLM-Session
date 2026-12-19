@@ -348,6 +348,9 @@ Inkling 2 records its defaults in the GGUF (`general.sampling.*`):
 `temperature: 1.0`, `top_p: 1.0`, `top_k: 0` (no limit), and `min_p: 0.0`.
 This node also uses `repeat_penalty: 1.0` for its profile.
 
+Muse Glimmer 1.5 records its defaults in the GGUF (`general.sampling.*`) and
+model card: `temperature: 1.0`, `top_p: 0.95`, and `top_k: 64`.
+
 The names are mapped into this node as follows:
 
 - `temperature`, `top_p`, and `repeat_penalty` are root-level Simple settings.
@@ -380,6 +383,9 @@ the model-specific `official_sampling_override` setting. Its default is
   },
   "inkling2": {
     "official_sampling_override": true
+  },
+  "muse-glimmer": {
+    "official_sampling_override": true
   }
 }
 ```
@@ -397,6 +403,8 @@ Only parameters included in the documented recommendation are replaced:
   because they are not part of the documented Gemma 4 recommendation.
 - Inkling 2 replaces `temperature`, `top_p`, `repeat_penalty`, `top_k`, and
   `min_p`. An explicit `present_penalty` remains unchanged.
+- Muse Glimmer replaces `temperature`, `top_p`, and `top_k` only. Explicit
+  `repeat_penalty`, `min_p`, and `present_penalty` values remain unchanged.
 
 Qwen3.8 and Qwen4 select their profile from their own `enable_thinking`;
 `reasoning_effort` does not select a different sampling profile. Dialogue Cycle resolves the setting for A
@@ -405,7 +413,7 @@ for each model. Summary generation is not overridden.
 
 Saved turn parameters contain the effective sampling values and an
 `official_sampling_profile` value such as `qwen3.8-thinking`,
-`qwen3.8-non-thinking`, `qwen4-thinking`, `qwen4-non-thinking`, `gemma4`, or `inkling2`. The override does not change the KV-cache
+`qwen3.8-non-thinking`, `qwen4-thinking`, `qwen4-non-thinking`, `gemma4`, `inkling2`, or `muse-glimmer`. The override does not change the KV-cache
 prompt signature.
 
 Saved turn parameters also contain `reasoning_effort` for models that use one:

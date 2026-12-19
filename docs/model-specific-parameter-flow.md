@@ -1,7 +1,7 @@
 # Model-Specific Parameter Flow
 
 - Status: Canonical
-- Last reviewed: 2026-12-18
+- Last reviewed: 2026-12-19
 - Update when: Model-family maps or parameter precedence behavior changes.
 
 This document defines the implementation rules for model-family-specific
@@ -455,6 +455,43 @@ dependency. Right after generation, before reasoning stripping, it reads the
 context tokens and uses `core.reasoning_tokens.split_answer_after_reasoning()`
 to keep the text after the first answer header that follows the last
 `<|content_thinking|>`. Other families pass through unchanged.
+
+### Muse Glimmer
+
+Muse Glimmer normalizes to the canonical `muse-glimmer` family
+(`muse-glimmer`, `muse_glimmer`, `museglimmer`). Its template sends each
+assistant message to a recipient: thinking to `self`, the answer to `user`.
+The generation prompt stops at `<|start|>assistant`, so both paths write the
+answer recipient ` to=user<|message|>` after it and the model answers without
+thinking. The node does not offer thinking:
+
+```python
+CHAT_HANDLER_KWARGS_MAP["muse-glimmer"] = {}
+TEXT_CHAT_BUILDER_CONFIG_MAP["muse-glimmer"] = {}
+```
+
+Neither entry has `enable_thinking`, so the Full-node input and Simple config
+never reach Muse Glimmer, and no summary forced override is needed. The
+template raises an error for any `reasoning_effort` other than `low`, `medium`,
+`high` or `xhigh`, so both paths pass `low`, which the answer recipient leaves
+unused.
+
+Vision mode uses `GenericMTMDChatHandler`. `_chat_handler_init_kwargs()`
+receives the model path, reads `tokenizer.chat_template` from the GGUF with
+`core.gguf_metadata.read_gguf_chat_template()`, and passes it with the answer
+recipient appended as `chat_format`, together with
+`extra_template_arguments={"reasoning_effort": "low"}`. The import-time
+factories have no model path and get `chat_format=None`.
+
+Unlike the other text-only builders, `_build_muse_glimmer_text_prompt()` does
+not reproduce the template by hand. Its system message holds fixed lines, the
+current date and a recipient list, and its content is escaped, so the builder
+renders the same template with llama-cpp-python's `Jinja2ChatFormatter`, the
+environment the Vision handler uses. It passes an empty `bos_token` because
+`create_completion` adds BOS when it tokenizes the prompt. The compiled
+formatter is cached per model path and reread when the file's size or
+modification time changes. No stop strings are returned: the answer ends with
+`<|eot|>`, an end-of-generation token.
 
 ## Checklist For Adding A Model-Specific Parameter
 

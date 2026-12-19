@@ -77,5 +77,8 @@
     "enable_thinking": false,
     "reasoning_effort": "high",
     "official_sampling_override": false
+  },
+  "muse-glimmer": {
+    "official_sampling_override": false
   }
 }

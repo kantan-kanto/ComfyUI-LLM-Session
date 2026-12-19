@@ -166,8 +166,19 @@ Full nodes expose this as an optional UI setting. Simple nodes can override it i
 
 When disabled, the node asks the supported model/chat handler not to expose thinking output. This behavior still depends on the model, chat handler, and `llama-cpp-python` build, so some models may still emit internal channel text.
 
+Muse Glimmer does not read `enable_thinking`. It always answers without
+thinking: the node writes the answer recipient into the prompt, so the model
+skips its thinking message. Its Simple JSON entry has no `enable_thinking` or
+`reasoning_effort`:
+
+```json
+"muse-glimmer": {
+  "official_sampling_override": false
+}
+```
+
 By default, the node does not automatically change sampling settings with
-thinking mode. For Qwen3.8, Qwen4, Gemma 4, and Inkling 2 recommended sampling values and their
+thinking mode. For Qwen3.8, Qwen4, Gemma 4, Inkling 2, and Muse Glimmer recommended sampling values and their
 Simple JSON mapping, see [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
 
 Simple JSON can opt into automatic model-specific sampling with

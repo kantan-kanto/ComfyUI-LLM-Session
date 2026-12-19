@@ -29,6 +29,9 @@ import pytest
         ("C:/models/LLM/Inkling-2-Mini-UD-Q4_K_XL.gguf", "inkling2"),
         ("C:/models/LLM/Inkling2-Mini-Q8_0.gguf", "inkling2"),
         ("C:/models/LLM/inkling_2_mini-Q4_K_M.gguf", "inkling2"),
+        ("C:/models/LLM/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "muse-glimmer"),
+        ("C:/models/LLM/muse_glimmer_1.5-30b-Q8_0.gguf", "muse-glimmer"),
+        ("C:/models/LLM/MuseGlimmer-1.5-30B-Q4_K_M.gguf", "muse-glimmer"),
     ],
 )
 def test_detect_model_family_aliases(load_nodes_module, model_path, expected_family):
@@ -206,6 +209,70 @@ def test_inkling2_handler_kwargs_raise_when_gguf_has_no_template(load_nodes_modu
         module._chat_handler_init_kwargs("inkling2", {}, model_path="C:/models/Inkling-2-Mini.gguf")
 
 
+def test_muse_glimmer_uses_generic_mtmd_handler_without_thinking_settings(load_nodes_module):
+    module = load_nodes_module()
+
+    assert module.DECLARED_CHAT_HANDLER_MAP["muse-glimmer"] == "GenericMTMDChatHandler"
+    assert module.CHAT_HANDLER_KWARGS_MAP["muse-glimmer"] == {}
+    assert module.TEXT_CHAT_BUILDER_CONFIG_MAP["muse-glimmer"] == {}
+    # Thinking is always off, so the enable_thinking input must not reach Muse Glimmer.
+    assert "muse-glimmer" not in module._ENABLE_THINKING_CHAT_HANDLER_FORMATS
+    assert "muse-glimmer" not in module._ENABLE_THINKING_TEXT_CHAT_BUILDER_FORMATS
+
+
+def test_muse_glimmer_handler_kwargs_append_answer_recipient_to_gguf_template(
+    load_nodes_module, monkeypatch
+):
+    module = load_nodes_module()
+    read_paths = []
+
+    def fake_read(path):
+        read_paths.append(path)
+        return "{{ messages }}"
+
+    monkeypatch.setattr(module, "read_gguf_chat_template", fake_read)
+
+    init_kwargs = module._chat_handler_init_kwargs(
+        "muse-glimmer",
+        {},
+        model_path="C:/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+    )
+
+    assert read_paths == ["C:/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"]
+    assert init_kwargs == {
+        "chat_format": (
+            "{{ messages }}{%- if add_generation_prompt -%}"
+            "{{- ' to=user<|message|>' -}}{%- endif -%}"
+        ),
+        # The template rejects any other value; the answer recipient leaves it unused.
+        "extra_template_arguments": {"reasoning_effort": "low"},
+    }
+
+
+def test_muse_glimmer_handler_kwargs_without_model_path_do_not_read_a_template(
+    load_nodes_module, monkeypatch
+):
+    module = load_nodes_module()
+
+    def fail_read(path):
+        raise AssertionError(f"unexpected template read: {path}")
+
+    monkeypatch.setattr(module, "read_gguf_chat_template", fail_read)
+
+    assert module._chat_handler_init_kwargs("muse-glimmer", {}) == {
+        "chat_format": None,
+        "extra_template_arguments": {"reasoning_effort": "low"},
+    }
+
+
+def test_muse_glimmer_handler_kwargs_raise_when_gguf_has_no_template(load_nodes_module, monkeypatch):
+    module = load_nodes_module()
+    monkeypatch.setattr(module, "read_gguf_chat_template", lambda path: None)
+
+    with pytest.raises(RuntimeError, match="Muse Glimmer chat template not found"):
+        module._chat_handler_init_kwargs("muse-glimmer", {}, model_path="C:/models/Muse-Glimmer-1.5.gguf")
+
+
 def test_chat_handler_init_kwargs_leave_other_families_unchanged(load_nodes_module):
     module = load_nodes_module()
     handler_kwargs = {"enable_thinking": True, "image_min_tokens": 1024}
@@ -221,6 +288,7 @@ def test_chat_handler_init_kwargs_leave_other_families_unchanged(load_nodes_modu
         ("Qwen3.8-27B-Q4_K_M.gguf", "mmproj-Qwen3.8-27B-f16.gguf"),
         ("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", "mmproj-Qwen4-35B-A3B-BF16.gguf"),
         ("Inkling-2-Mini-UD-Q4_K_XL.gguf", "mmproj-Inkling-2-Mini-BF16.gguf"),
+        ("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf"),
     ],
 )
 def test_qwen3x_mmproj_auto_detection_uses_family_aliases(
@@ -789,3 +857,38 @@ def test_model_manager_loads_inkling2_vision_thinking_with_embedded_template(loa
     assert call["chat_format"] is None
     assert call["extra_template_arguments"] == {"reasoning_effort": "medium"}
     assert "enable_thinking" not in call
+
+
+def test_model_manager_loads_muse_glimmer_vision_with_answer_recipient_template(
+    load_nodes_module, monkeypatch
+):
+    module = load_nodes_module()
+
+    class GenericHandler:
+        calls = []
+
+        def __init__(self, **kwargs):
+            self.calls.append(kwargs)
+
+    dummy_llama = _prepare_vision_manager_test(module, monkeypatch, GenericHandler)
+    monkeypatch.setattr(module, "chat_handler_factory_map", {"muse-glimmer": object()})
+    monkeypatch.setattr(module, "chat_handler_map", {"muse-glimmer": "GenericMTMDChatHandler"})
+    monkeypatch.setattr(module, "chat_handler_class_registry", {"GenericMTMDChatHandler": GenericHandler})
+    monkeypatch.setattr(module, "read_gguf_chat_template", lambda path: "TEMPLATE")
+    manager = module.GGUFModelManager()
+
+    manager.load_model(
+        model_path="C:/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+        mmproj_path="C:/models/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+        n_ctx=1024,
+        n_gpu_layers=0,
+        vision_required=True,
+    )
+
+    call = GenericHandler.calls[0]
+    assert call["chat_format"] == (
+        "TEMPLATE{%- if add_generation_prompt -%}{{- ' to=user<|message|>' -}}{%- endif -%}"
+    )
+    assert call["extra_template_arguments"] == {"reasoning_effort": "low"}
+    assert "enable_thinking" not in call
+    assert dummy_llama.calls[0]["chat_format"] == "muse-glimmer"

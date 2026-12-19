@@ -155,6 +155,24 @@ auto-detection, multi-turn Japanese chat, image input, and state reuse with
 `runtime_cache=KV_cache`, with thinking off and on. With thinking on, replies
 and history held only the answer, and summaries were made without thinking.
 
+Muse Glimmer 1.5 (Muse-Glimmer-1.5-30B) needs a JamePeng build whose llama.cpp
+supports the `muse-glimmer` architecture and the `muse-glimmer-1.5` projector,
+and whose `GenericMTMDChatHandler` knows the `<|patch|>` image placeholder;
+`0.4.11` includes all three. Files whose names contain `muse-glimmer`,
+`muse_glimmer`, or `museglimmer` form the `muse-glimmer` family, and an mmproj
+such as `mmproj-Muse-Glimmer-1.5-30B-INT4.gguf` is found automatically.
+Muse Glimmer always answers without thinking. Its chat template sends each
+assistant message to a recipient (thinking to `self`, the answer to `user`)
+and ends the prompt before the recipient, so both paths write the answer
+recipient `to=user` into the prompt. Vision mode reads the template from the
+model GGUF and adds that recipient to it; text-only mode renders the same
+template with llama-cpp-python's `Jinja2ChatFormatter`. The template requires a
+reasoning effort, so it receives `low`, which the answer recipient leaves
+unused. The template adds the current date to its system message, so a saved
+KV state from an earlier day is not reused. Video input, tool calls, and the
+DFlash draft model for speculative decoding are not supported. The node has
+not been confirmed in ComfyUI with this model yet.
+
 GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
 `ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`
 and `eval(active_loras=...)`; `0.4.10` has both. The adapter must be made for

@@ -268,6 +268,110 @@ def test_inkling2_summary_forced_override_turns_thinking_off(load_nodes_module):
     )
 
 
+# A reduced Muse Glimmer GGUF template: BOS, the effort table that rejects other
+# values, string or part content, a {% generation %} block for answers, and a
+# generation prompt that stops at "<|start|>assistant", as in the real template.
+_MUSE_GLIMMER_TEMPLATE = (
+    "{{- bos_token -}}"
+    "{%- set effort_map = {'low': 8, 'medium': 32, 'high': 256, 'xhigh': 512} -%}"
+    "{%- if reasoning_effort not in effort_map -%}"
+    "{{- raise_exception('Unsupported reasoning_effort') -}}"
+    "{%- endif -%}"
+    "{%- macro render_content(content) -%}"
+    "{%- if content is string -%}{{- content | replace('<|', '< |') -}}"
+    "{%- else -%}{%- for part in content -%}{{- part['text'] -}}{%- endfor -%}"
+    "{%- endif -%}"
+    "{%- endmacro -%}"
+    "<|start|>system<|message|>Reasoning strength: {{ effort_map[reasoning_effort] }}.<|eot|>"
+    "{%- for message in messages -%}"
+    "{%- if message['role'] == 'assistant' -%}"
+    "{%- generation %}"
+    "{{- '<|start|>assistant to=user<|message|>' + render_content(message['content']) + '<|eot|>' -}}"
+    "{%- endgeneration %}"
+    "{%- else -%}"
+    "{{- '<|start|>' + message['role'] + '<|message|>' + render_content(message['content']) + '<|eot|>' -}}"
+    "{%- endif -%}"
+    "{%- endfor -%}"
+    "{%- if add_generation_prompt -%}{{- '<|start|>assistant' -}}{%- endif -%}"
+)
+
+
+@pytest.fixture
+def muse_glimmer_model(load_nodes_module, monkeypatch, tmp_path):
+    module = load_nodes_module()
+    model_path = tmp_path / "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+    model_path.write_bytes(b"GGUF")
+    read_paths = []
+
+    def fake_read(path):
+        read_paths.append(path)
+        return _MUSE_GLIMMER_TEMPLATE
+
+    monkeypatch.setattr(module, "read_gguf_chat_template", fake_read)
+    monkeypatch.setattr(module, "_MUSE_GLIMMER_TEXT_FORMATTERS", {})
+    return module, str(model_path), read_paths
+
+
+def test_muse_glimmer_text_builder_renders_gguf_template_with_answer_recipient(muse_glimmer_model):
+    module, model_path, _ = muse_glimmer_model
+
+    request = module._build_text_chat_request(
+        model_path=model_path,
+        mmproj_path=module._MMPROJ_NOT_REQUIRED,
+        messages=[
+            {"role": "system", "content": "SYS"},
+            {"role": "user", "content": "U1 <|x|>"},
+            {"role": "assistant", "content": "A1"},
+            {"role": "user", "content": [{"type": "text", "text": "U2"}]},
+        ],
+        # Muse Glimmer reads no builder config, so thinking cannot be turned on.
+        text_chat_builder_overrides={"muse-glimmer": {"enable_thinking": True}},
+    )
+
+    assert request is not None
+    assert request["model_family"] == "muse-glimmer"
+    # No BOS text: create_completion adds the BOS token itself.
+    assert request["prompt"] == (
+        "<|start|>system<|message|>Reasoning strength: 8.<|eot|>"
+        "<|start|>system<|message|>SYS<|eot|>"
+        "<|start|>user<|message|>U1 < |x|><|eot|>"
+        "<|start|>assistant to=user<|message|>A1<|eot|>"
+        "<|start|>user<|message|>U2<|eot|>"
+        "<|start|>assistant to=user<|message|>"
+    )
+    # The answer ends with <|eot|>, an end-of-generation token.
+    assert request["stop"] == []
+
+
+def test_muse_glimmer_text_prompt_of_next_turn_extends_the_answered_prompt(muse_glimmer_model):
+    module, model_path, _ = muse_glimmer_model
+    first_turn = [{"role": "user", "content": "U1"}]
+
+    first = module._build_text_chat_request(model_path, None, first_turn)
+    second = module._build_text_chat_request(
+        model_path,
+        None,
+        first_turn + [{"role": "assistant", "content": "A1"}, {"role": "user", "content": "U2"}],
+    )
+
+    # The saved KV state of the first turn stays a prefix of the second prompt.
+    assert second["prompt"].startswith(first["prompt"] + "A1<|eot|>")
+
+
+def test_muse_glimmer_text_builder_reads_the_gguf_template_once_per_file_version(muse_glimmer_model):
+    module, model_path, read_paths = muse_glimmer_model
+    messages = [{"role": "user", "content": "U1"}]
+
+    module._build_text_chat_request(model_path, None, messages)
+    module._build_text_chat_request(model_path, None, messages)
+    assert read_paths == [model_path]
+
+    with open(model_path, "ab") as f:
+        f.write(b"changed")
+    module._build_text_chat_request(model_path, None, messages)
+    assert read_paths == [model_path, model_path]
+
+
 def test_qwen4_summary_forced_override_turns_thinking_off(load_nodes_module):
     module = load_nodes_module()
 

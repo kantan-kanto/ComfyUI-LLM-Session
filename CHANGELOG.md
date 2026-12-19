@@ -4,6 +4,14 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Added
+  - Muse Glimmer 1.5 (Muse-Glimmer-1.5-30B) runs in text-only and Vision
+    mode. Its mmproj is found automatically. It always answers without
+    thinking. `"muse-glimmer": {"official_sampling_override": true}` applies
+    the sampling values recorded in the GGUF. See `COMPATIBILITY.md`.
+
 ## [1.8.0] - 2026-12-18
 
 - Added
