@@ -174,10 +174,10 @@ everything, headers included. The template adds the current date to its
 system message, so a saved KV state from an earlier day is not reused. Video
 input, tool calls, and the DFlash draft model for speculative decoding are not
 supported. Muse-Glimmer-1.5-30B-INT4-Q4_K has been manually confirmed in
-ComfyUI with `0.4.11`, thinking off: model listing and mmproj auto-detection,
-multi-turn Japanese chat, image input, and state reuse with
-`runtime_cache=KV_cache`. Thinking on and summaries have not been confirmed in
-ComfyUI.
+ComfyUI with `0.4.11`: model listing and mmproj auto-detection; with thinking
+off, multi-turn Japanese chat, image input, and state reuse with
+`runtime_cache=KV_cache`; with thinking on, replies and history that hold only
+the answer, image input, and state reuse with `runtime_cache=KV_cache`.
 
 GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
 `ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`
