@@ -22,11 +22,13 @@ This document summarizes empirical compatibility results obtained during develop
 - Gemma 4 (E2B / E4B / 12B / 26B-A4B / 31B)
 - GLM-4.6V Flash*
 - gpt-oss
+- Inkling 2 Mini*
 - Llama 3.1 Instruct (8B / 70B)
 - LLaVA
 - MiniCPM-V 2.6
 - MiniCPM-V 4.6*
 - Mistral NeMo 12B Instruct
+- Muse Glimmer 1.5 (30B)*
 - Nemotron-Nano*
 - Phi-3 Mini Instruct
 - Phi-4
@@ -59,7 +61,7 @@ and mmproj discovery are also covered by automated tests.
 
 ## MoE Models (Backend-Dependent)
 
-- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, and Gemma4-26B-A4B: confirmed working
+- Qwen3-30B-A3B, Qwen3.5/3.6-35B-A3B, Qwen4-35B-A3B, Gemma4-26B-A4B, and Inkling-2-Mini: confirmed working
 - Mixtral 8x7B GGUF: may fail to load depending on backend build
 
 Mixtral failures occur at model load time and are likely backend-related.

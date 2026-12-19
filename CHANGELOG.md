@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.9.0] - 2026-12-19
 
 - Added
   - Muse Glimmer 1.5 (Muse-Glimmer-1.5-30B) runs in text-only and Vision
@@ -16,6 +16,9 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     headers. `"muse-glimmer": {"official_sampling_override": true}` applies
     the sampling values recorded in the GGUF. See `ADVANCED_PARAMETERS.md` and
     `COMPATIBILITY.md`.
+- Documentation
+  - `COMPATIBILITY.md` lists Inkling 2 Mini among the confirmed text and MoE
+    models, as `README.md` does since 1.8.0.
 
 ## [1.8.0] - 2026-12-18
 

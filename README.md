@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.8.0
+**Version:** 1.9.0
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -261,6 +261,7 @@ builds for the required chat handlers.
 - MiniCPM-V 2.6
 - MiniCPM-V 4.6*
 - Mistral NeMo 12B Instruct
+- Muse Glimmer 1.5 (30B)*
 - Nemotron-Nano*
 - Phi-3 Mini Instruct
 - Phi-4
@@ -288,6 +289,11 @@ Inkling 2 reads its chat template from the GGUF file and needs a JamePeng
 `llama-cpp-python` build whose llama.cpp supports the `inkling2_loop`
 architecture. Text-only and Vision chat have been manually confirmed in ComfyUI,
 with thinking on and off.
+
+Muse Glimmer 1.5 reads its chat template from the GGUF file and needs a
+JamePeng `llama-cpp-python` build whose llama.cpp supports the `muse-glimmer`
+architecture. Text-only and Vision chat have been manually confirmed in
+ComfyUI, with thinking on and off.
 
 ### MoE Models
 
@@ -365,9 +371,7 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.8.0
+### Current Version: 1.9.0
 
-- Inkling 2 (Inkling-2-Mini) runs in text-only and Vision mode, with thinking off by default. With `enable_thinking`, only the answer is kept as the reply and in history; Simple JSON `inkling2.reasoning_effort` sets the effort.
-- Simple nodes can apply GGUF LoRA adapters to a model family through `lora_adapters` in its JSON entry.
-- With `summarize_old_history` on, turns stay in the prompt until a summary covers them, so `KV_cache` matches the next turn except right after a summary.
+- Muse Glimmer 1.5 (Muse-Glimmer-1.5-30B) runs in text-only and Vision mode, with thinking off by default. With `enable_thinking`, only the answer is kept as the reply and in history; Simple JSON `muse-glimmer.reasoning_effort` sets the effort.
 - See [CHANGELOG.md](CHANGELOG.md), [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.
