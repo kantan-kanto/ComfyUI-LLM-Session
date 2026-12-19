@@ -10,8 +10,9 @@
 Ollama などの外部ランタイムを必要とせず、ComfyUI のノードとして完結します。
 
 テキストチャット、画像解析、対応 backend での Gemma 4 音声入力に対応します。
-Llama、Mistral、Qwen、DeepSeek、GLM、Gemma、Phi、LLaVA、gpt-oss など、
-主要なオープンモデル系を利用できます。
+Meta の Muse Glimmer 1.5、Thinking Machines の Inkling 2 Mini、Qwen4、Qwen3.6、
+Qwen3.5、Gemma 4、MiniCPM-V 4.6、Nemotron-Nano など、最近のオープンウェイトモデルで
+動作を確認しています。確認済みモデルの一覧は [COMPATIBILITY.md](COMPATIBILITY.md) を参照してください。
 
 ユーザーとモデルの対話だけでなく、**モデル同士の対話**にも対応しており、
 異なるモデルや役割設定が互いの応答をもとに、内容を発展させたり、批評・修正したりする用途や、実際のユーザー会話に近い形でプロンプトやロール設定が意図どおりに働くかを試す用途に使えます。
