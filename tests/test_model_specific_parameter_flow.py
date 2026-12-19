@@ -312,35 +312,81 @@ def muse_glimmer_model(load_nodes_module, monkeypatch, tmp_path):
     return module, str(model_path), read_paths
 
 
-def test_muse_glimmer_text_builder_renders_gguf_template_with_answer_recipient(muse_glimmer_model):
+_MUSE_GLIMMER_MESSAGES = [
+    {"role": "system", "content": "SYS"},
+    {"role": "user", "content": "U1 <|x|>"},
+    {"role": "assistant", "content": "A1"},
+    {"role": "user", "content": [{"type": "text", "text": "U2"}]},
+]
+_MUSE_GLIMMER_TURNS = (
+    "<|start|>system<|message|>SYS<|eot|>"
+    "<|start|>user<|message|>U1 < |x|><|eot|>"
+    "<|start|>assistant to=user<|message|>A1<|eot|>"
+    "<|start|>user<|message|>U2<|eot|>"
+    "<|start|>assistant"
+)
+
+
+@pytest.mark.parametrize(
+    ("builder_overrides", "expected_prompt"),
+    [
+        # Thinking off: the template has no "off" effort, so it gets "low", and the
+        # answer recipient written after the generation prompt leaves it unused.
+        (
+            None,
+            "<|start|>system<|message|>Reasoning strength: 8.<|eot|>"
+            + _MUSE_GLIMMER_TURNS
+            + " to=user<|message|>",
+        ),
+        # Thinking on: the prompt ends where the template ends; the model picks the recipient.
+        (
+            {"muse-glimmer": {"enable_thinking": True}},
+            "<|start|>system<|message|>Reasoning strength: 32.<|eot|>" + _MUSE_GLIMMER_TURNS,
+        ),
+        (
+            {"muse-glimmer": {"enable_thinking": True, "reasoning_effort": "xhigh"}},
+            "<|start|>system<|message|>Reasoning strength: 512.<|eot|>" + _MUSE_GLIMMER_TURNS,
+        ),
+    ],
+)
+def test_muse_glimmer_text_builder_renders_gguf_template_for_the_thinking_setting(
+    muse_glimmer_model, builder_overrides, expected_prompt
+):
     module, model_path, _ = muse_glimmer_model
 
     request = module._build_text_chat_request(
         model_path=model_path,
         mmproj_path=module._MMPROJ_NOT_REQUIRED,
-        messages=[
-            {"role": "system", "content": "SYS"},
-            {"role": "user", "content": "U1 <|x|>"},
-            {"role": "assistant", "content": "A1"},
-            {"role": "user", "content": [{"type": "text", "text": "U2"}]},
-        ],
-        # Muse Glimmer reads no builder config, so thinking cannot be turned on.
-        text_chat_builder_overrides={"muse-glimmer": {"enable_thinking": True}},
+        messages=_MUSE_GLIMMER_MESSAGES,
+        text_chat_builder_overrides=builder_overrides,
     )
 
     assert request is not None
     assert request["model_family"] == "muse-glimmer"
     # No BOS text: create_completion adds the BOS token itself.
-    assert request["prompt"] == (
-        "<|start|>system<|message|>Reasoning strength: 8.<|eot|>"
-        "<|start|>system<|message|>SYS<|eot|>"
-        "<|start|>user<|message|>U1 < |x|><|eot|>"
-        "<|start|>assistant to=user<|message|>A1<|eot|>"
-        "<|start|>user<|message|>U2<|eot|>"
-        "<|start|>assistant to=user<|message|>"
-    )
+    assert request["prompt"] == expected_prompt
     # The answer ends with <|eot|>, an end-of-generation token.
     assert request["stop"] == []
+
+
+def test_muse_glimmer_summary_forced_override_turns_thinking_off(muse_glimmer_model):
+    module, model_path, _ = muse_glimmer_model
+
+    overrides = module._merge_text_chat_builder_overrides(
+        model_path=model_path,
+        base_overrides={"muse-glimmer": {"enable_thinking": True, "reasoning_effort": "xhigh"}},
+        forced_overrides_map=module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP,
+    )
+
+    request = module._build_text_chat_request(
+        model_path=model_path,
+        mmproj_path=None,
+        messages=[{"role": "user", "content": "Summarize."}],
+        text_chat_builder_overrides=overrides,
+    )
+
+    assert overrides["muse-glimmer"]["enable_thinking"] is False
+    assert request["prompt"].endswith("<|start|>assistant to=user<|message|>")
 
 
 def test_muse_glimmer_text_prompt_of_next_turn_extends_the_answered_prompt(muse_glimmer_model):
@@ -608,6 +654,34 @@ def test_recorded_inkling2_reasoning_effort_matches_the_template_effort(
     assert recorded == expected
 
 
+@pytest.mark.parametrize(
+    ("mmproj_path", "media_used", "expected"),
+    [
+        # Text-only turns use the text-builder settings. With thinking off the
+        # template receives "low", unused, so "off" is recorded.
+        (None, False, "off"),
+        # Vision turns use the chat-handler settings.
+        (None, True, "high"),
+        ("C:/models/LLM/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", False, "high"),
+    ],
+)
+def test_recorded_muse_glimmer_reasoning_effort_is_off_without_thinking(
+    load_nodes_module, mmproj_path, media_used, expected
+):
+    module = load_nodes_module()
+
+    recorded = module._resolve_recorded_reasoning_effort(
+        model_path="C:/models/LLM/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+        mmproj_path=mmproj_path,
+        media_used=media_used,
+        reasoning_effort="low",
+        chat_handler_overrides={"muse-glimmer": {"enable_thinking": True, "reasoning_effort": "high"}},
+        text_chat_builder_overrides={"muse-glimmer": {"enable_thinking": False, "reasoning_effort": "high"}},
+    )
+
+    assert recorded == expected
+
+
 def test_turn_execution_dependencies_inject_recorded_reasoning_effort_resolver(load_nodes_module):
     module = load_nodes_module()
 
@@ -616,9 +690,9 @@ def test_turn_execution_dependencies_inject_recorded_reasoning_effort_resolver(l
     assert deps["resolve_recorded_reasoning_effort"] is module._resolve_recorded_reasoning_effort
 
 
-def test_turn_execution_dependencies_inject_inkling2_reasoning_separator(load_nodes_module):
+def test_turn_execution_dependencies_inject_model_reasoning_separator(load_nodes_module):
     module = load_nodes_module()
 
     deps = module._build_turn_execution_dependencies()
 
-    assert deps["separate_token_reasoning"] is module._separate_inkling2_reasoning
+    assert deps["separate_token_reasoning"] is module._separate_model_reasoning

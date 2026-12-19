@@ -50,6 +50,8 @@
     "official_sampling_override": false
   },
   "muse-glimmer": {
+    "enable_thinking": false,
+    "reasoning_effort": "medium",
     "official_sampling_override": false
   }
 }

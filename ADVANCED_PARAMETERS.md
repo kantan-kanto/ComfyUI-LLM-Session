@@ -90,6 +90,42 @@ warning; raise `max_tokens` or lower the effort. The model card notes that
 Inkling 2 can think for a long time, and that even the lowest effort does not
 always stop it from thinking.
 
+## Muse Glimmer Reasoning Effort
+
+Muse Glimmer reads `reasoning_effort` from its own Simple-node JSON entry:
+
+```json
+{
+  "muse-glimmer": {
+    "enable_thinking": true,
+    "reasoning_effort": "high"
+  }
+}
+```
+
+Supported values are `xhigh`, `high`, `medium`, and `low`. The chat template
+turns them into the reasoning strengths `512`, `256`, `32`, and `8`. The
+default is `medium`; the model default is `xhigh`, which can think for a long
+time on CPU. Invalid values, including `off`, produce a warning and are
+ignored, so `medium` is used. To turn thinking off, set `enable_thinking` to
+`false`; the node then writes the answer recipient into the prompt, so the
+model does not think. The template has no off value, so it still receives
+`low`, which goes unused, and history records `off`.
+
+The value is passed to the Muse Glimmer chat template: as the
+`reasoning_effort` template argument of `GenericMTMDChatHandler` in Vision
+mode, and to the same template rendered for text-only prompts. Changing it in
+Vision mode reloads the model. Full nodes use `medium` when their
+`enable_thinking` input is true.
+
+With thinking on, Muse Glimmer writes its thinking and its answer as separate
+messages, the thinking to `self` and the answer to `user`. The headers of these
+messages stay in the output text, so the node keeps only the text of the last
+message to `user` as the reply and in history. `stream_to_console` still prints
+everything, headers included. If generation stops before the answer starts,
+for example at `max_tokens`, the turn fails with an empty reply and a warning;
+raise `max_tokens` or lower the effort.
+
 ## LoRA Adapters
 
 Simple-node JSON can apply GGUF LoRA adapters to a model family. List them in

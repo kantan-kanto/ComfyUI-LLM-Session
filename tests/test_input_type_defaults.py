@@ -272,6 +272,53 @@ def test_simple_defaults_invalid_inkling2_reasoning_effort_warns_and_is_omitted(
     assert "Invalid inkling2.reasoning_effort; using high" in capsys.readouterr().out
 
 
+def test_simple_defaults_routes_muse_glimmer_thinking_settings_to_family_overrides(
+    load_nodes_module, tmp_path
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "muse-glimmer": {"enable_thinking": "true", "reasoning_effort": " XHigh "},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    expected = {"enable_thinking": True, "reasoning_effort": "xhigh"}
+    assert defaults["chat_handler_overrides"]["muse-glimmer"] == expected
+    assert defaults["text_chat_builder_overrides"]["muse-glimmer"] == expected
+    # The Full-node default must not replace the explicit Simple value.
+    assert module._merge_enable_thinking_chat_handler_overrides(
+        defaults["chat_handler_overrides"], False
+    )["muse-glimmer"] == expected
+    assert module._merge_enable_thinking_text_chat_builder_overrides(
+        defaults["text_chat_builder_overrides"], False
+    )["muse-glimmer"] == expected
+
+
+@pytest.mark.parametrize("invalid_effort", ["none", "off", "max", 32])
+def test_simple_defaults_invalid_muse_glimmer_reasoning_effort_warns_and_is_omitted(
+    load_nodes_module, tmp_path, capsys, invalid_effort
+):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+    config_path = tmp_path / "simple_defaults.json"
+    config_path.write_text(
+        json.dumps({"schema_version": 1, "muse-glimmer": {"reasoning_effort": invalid_effort}}),
+        encoding="utf-8",
+    )
+
+    defaults = module._load_simple_defaults(str(config_path))
+
+    assert "muse-glimmer" not in defaults["chat_handler_overrides"]
+    assert "muse-glimmer" not in defaults["text_chat_builder_overrides"]
+    assert "Invalid muse-glimmer.reasoning_effort; using medium" in capsys.readouterr().out
+
+
 def test_simple_qwen4_enable_thinking_wins_over_full_node_default(
     load_nodes_module, tmp_path
 ):

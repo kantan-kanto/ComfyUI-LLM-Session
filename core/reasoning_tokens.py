@@ -1,6 +1,8 @@
-# Separate an answer from reasoning when only control tokens delimit the two.
+# Separate an answer from reasoning: by control tokens in the context, or by the
+# recipient headers of addressed messages in the output text.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
@@ -68,4 +70,41 @@ def split_answer_after_reasoning(
         answer=detokenize(ids[answer_start:]),
         reasoning=before_answer,
         from_tokens=True,
+    )
+
+
+def split_answer_by_recipient(
+    text: str,
+    *,
+    message_start: str,
+    message_body: str,
+    answer_recipient: str,
+) -> Optional[ReasoningSplit]:
+    """Split text, the output after a prompt that ended at message_start.
+
+    Such output is a list of addressed messages separated by message_start, each
+    "to=<recipient>" then message_body then the message. The token that ends a
+    message decodes to no text. The answer is the last message to
+    answer_recipient; the reasoning is the text before that message.
+
+    Returns None when text does not start with a recipient header, as when the
+    prompt already named the recipient. Returns an empty answer when no message
+    goes to answer_recipient, as when generation stopped while still reasoning.
+    """
+    header = re.compile(r"\s*to=(\S+?)\s*" + re.escape(message_body))
+    messages = text.split(message_start)
+    if header.match(messages[0]) is None:
+        return None
+    answer_index = None
+    for index, message in enumerate(messages):
+        match = header.match(message)
+        if match is not None and match.group(1) == answer_recipient:
+            answer_index = index
+    if answer_index is None:
+        return ReasoningSplit(answer="", reasoning=text, from_tokens=False)
+    answer_message = messages[answer_index]
+    return ReasoningSplit(
+        answer=answer_message[header.match(answer_message).end():],
+        reasoning=message_start.join(messages[:answer_index]),
+        from_tokens=False,
     )

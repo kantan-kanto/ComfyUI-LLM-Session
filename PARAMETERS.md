@@ -133,6 +133,7 @@ Currently supported formats:
 - Gemma 4
 - MiniCPM-V 4.6
 - Inkling 2
+- Muse Glimmer
 
 Full nodes expose this as an optional UI setting. Simple nodes can override it in `config/simple_defaults.json`:
 
@@ -161,21 +162,15 @@ Full nodes expose this as an optional UI setting. Simple nodes can override it i
   "enable_thinking": false,
   "reasoning_effort": "high",
   "official_sampling_override": false
+},
+"muse-glimmer": {
+  "enable_thinking": false,
+  "reasoning_effort": "medium",
+  "official_sampling_override": false
 }
 ```
 
 When disabled, the node asks the supported model/chat handler not to expose thinking output. This behavior still depends on the model, chat handler, and `llama-cpp-python` build, so some models may still emit internal channel text.
-
-Muse Glimmer does not read `enable_thinking`. It always answers without
-thinking: the node writes the answer recipient into the prompt, so the model
-skips its thinking message. Its Simple JSON entry has no `enable_thinking` or
-`reasoning_effort`:
-
-```json
-"muse-glimmer": {
-  "official_sampling_override": false
-}
-```
 
 By default, the node does not automatically change sampling settings with
 thinking mode. For Qwen3.8, Qwen4, Gemma 4, Inkling 2, and Muse Glimmer recommended sampling values and their
@@ -203,6 +198,14 @@ runs at effort `none` and the node starts the answer in the prompt, so the
 model answers without thinking. Its thinking and answer are separated only by
 control tokens; the node keeps only the answer, but `stream_to_console` prints
 both joined. See [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
+
+For Muse Glimmer, `reasoning_effort` accepts `xhigh`, `high`, `medium`, or
+`low` in Simple JSON config. Its default is `medium` and it applies only when
+`enable_thinking` is true; with `enable_thinking: false` the node writes the
+answer recipient into the prompt, so the model answers without thinking. Its
+thinking and answer are separate messages whose headers stay in the output
+text; the node keeps only the answer, but `stream_to_console` prints
+everything. See [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
 
 Gemma 4 note:
 

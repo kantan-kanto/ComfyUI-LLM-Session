@@ -161,17 +161,23 @@ and whose `GenericMTMDChatHandler` knows the `<|patch|>` image placeholder;
 `0.4.11` includes all three. Files whose names contain `muse-glimmer`,
 `muse_glimmer`, or `museglimmer` form the `muse-glimmer` family, and an mmproj
 such as `mmproj-Muse-Glimmer-1.5-30B-INT4.gguf` is found automatically.
-Muse Glimmer always answers without thinking. Its chat template sends each
-assistant message to a recipient (thinking to `self`, the answer to `user`)
-and ends the prompt before the recipient, so both paths write the answer
-recipient `to=user` into the prompt. Vision mode reads the template from the
-model GGUF and adds that recipient to it; text-only mode renders the same
-template with llama-cpp-python's `Jinja2ChatFormatter`. The template requires a
-reasoning effort, so it receives `low`, which the answer recipient leaves
-unused. The template adds the current date to its system message, so a saved
-KV state from an earlier day is not reused. Video input, tool calls, and the
-DFlash draft model for speculative decoding are not supported. The node has
-not been confirmed in ComfyUI with this model yet.
+Its chat template sends each assistant message to a recipient (thinking to
+`self`, the answer to `user`) and ends the prompt before the recipient. Text-only
+mode renders the template from the model GGUF with llama-cpp-python's
+`Jinja2ChatFormatter`; Vision mode lets `GenericMTMDChatHandler` render it. With
+thinking off both paths write the answer recipient `to=user` into the prompt,
+so the model answers without thinking; the template has no off effort, so it
+receives `low`, which goes unused. With thinking on the model writes its
+thinking and answer as separate messages whose headers stay in the output text,
+so the node keeps only the last message to `user`. `stream_to_console` prints
+everything, headers included. The template adds the current date to its
+system message, so a saved KV state from an earlier day is not reused. Video
+input, tool calls, and the DFlash draft model for speculative decoding are not
+supported. Muse-Glimmer-1.5-30B-INT4-Q4_K has been manually confirmed in
+ComfyUI with `0.4.11`, thinking off: model listing and mmproj auto-detection,
+multi-turn Japanese chat, image input, and state reuse with
+`runtime_cache=KV_cache`. Thinking on and summaries have not been confirmed in
+ComfyUI.
 
 GGUF LoRA adapters can be applied through Simple config `lora_adapters` (see
 `ADVANCED_PARAMETERS.md`). They need a JamePeng build with `Llama.load_lora`

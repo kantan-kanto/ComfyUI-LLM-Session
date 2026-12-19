@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.reasoning_tokens import ReasoningSplit, split_answer_after_reasoning
+from core.reasoning_tokens import ReasoningSplit, split_answer_after_reasoning, split_answer_by_recipient
 
 # Token ids for a toy vocabulary: control tokens decode to no text.
 MODEL, TEXT, THINK, END, USER = 1, 2, 3, 4, 5
@@ -85,3 +85,66 @@ def test_split_answer_header_must_be_contiguous() -> None:
     ids = [MODEL, THINK, 11, MODEL, 12, TEXT, END]
 
     assert _split(ids, "plan more").answer == ""
+
+
+def _split_by_recipient(text):
+    return split_answer_by_recipient(
+        text,
+        message_start="<|start|>assistant",
+        message_body="<|message|>",
+        answer_recipient="user",
+    )
+
+
+def test_split_answer_by_recipient_keeps_the_message_to_user():
+    text = " to=self<|message|>Plan it.<|start|>assistant to=user<|message|>Answer"
+
+    assert _split_by_recipient(text) == ReasoningSplit(
+        answer="Answer",
+        reasoning=" to=self<|message|>Plan it.",
+        from_tokens=False,
+    )
+
+
+def test_split_answer_by_recipient_drops_commentary_before_the_answer():
+    text = (
+        " to=self<|message|>Plan.<|start|>assistant to=commentary<|message|>Working."
+        "<|start|>assistant to=user<|message|>Answer"
+    )
+
+    split = _split_by_recipient(text)
+
+    assert split.answer == "Answer"
+    assert split.reasoning == " to=self<|message|>Plan.<|start|>assistant to=commentary<|message|>Working."
+
+
+def test_split_answer_by_recipient_keeps_an_answer_without_thinking():
+    assert _split_by_recipient(" to=user<|message|>Answer") == ReasoningSplit(
+        answer="Answer",
+        reasoning="",
+        from_tokens=False,
+    )
+
+
+def test_split_answer_by_recipient_uses_the_last_message_to_user():
+    text = " to=user<|message|>Draft<|start|>assistant to=user<|message|>Final"
+
+    assert _split_by_recipient(text).answer == "Final"
+
+
+def test_split_answer_by_recipient_returns_empty_answer_while_still_thinking():
+    text = " to=self<|message|>Plan it."
+
+    assert _split_by_recipient(text) == ReasoningSplit(answer="", reasoning=text, from_tokens=False)
+
+
+def test_split_answer_by_recipient_leaves_output_without_a_header_alone():
+    # With thinking off the prompt already names the recipient.
+    assert _split_by_recipient("Answer mentions to=user<|message|> later") is None
+
+
+def test_split_answer_by_recipient_ignores_a_header_after_a_headerless_start():
+    # Thinking-off output is the answer itself, even if a header appears later in it.
+    text = "Answer<|start|>assistant to=user<|message|>Quoted"
+
+    assert _split_by_recipient(text) is None

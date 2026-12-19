@@ -1,7 +1,7 @@
 # Architecture Overview
 
 - Status: Canonical
-- Last reviewed: 2026-12-18
+- Last reviewed: 2026-12-19
 - Update when: Module boundaries, dependency direction, or tracked top-level directories change.
 
 This document describes the repository structure, module layering, and dependency
@@ -127,9 +127,11 @@ External runtime dependencies:
   GGUF file, used to keep LoRA adapter files out of the model list and to check
   configured adapters before loading, and the GGUF chat template, used for
   Inkling 2 Vision with thinking off.
-- `core/reasoning_tokens.py`: splits an answer from reasoning that only control
-  tokens delimit, using the context tokens after generation. The node injects
-  the Inkling 2 separator built on it into services as a dependency.
+- `core/reasoning_tokens.py`: splits an answer from reasoning, either where only
+  control tokens delimit them, using the context tokens after generation
+  (Inkling 2), or by the recipient headers of addressed messages in the output
+  text (Muse Glimmer). The node injects one separator that picks the split by
+  model family into services as a dependency.
 - `core/runtime_container.py`: runtime-scoped container for injected Session Chat
   manager, Dialogue Cycle manager pool, and in-memory KV state.
 - `services/generation_execution_service.py`: generation execution wrapper that

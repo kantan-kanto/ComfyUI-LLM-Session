@@ -82,6 +82,7 @@ read_gguf_chat_template = _core_gguf_metadata.read_gguf_chat_template
 
 _core_reasoning_tokens = _import_layer_module("core.reasoning_tokens")
 split_answer_after_reasoning = _core_reasoning_tokens.split_answer_after_reasoning
+split_answer_by_recipient = _core_reasoning_tokens.split_answer_by_recipient
 
 _core_runtime_container = _import_layer_module("core.runtime_container")
 RuntimeContainer = _core_runtime_container.RuntimeContainer
@@ -190,10 +191,19 @@ _INKLING2_GENERATION_PROMPT = (
 )
 # Muse Glimmer addresses each assistant message: thinking goes to "self" and the
 # answer to "user". The template's generation prompt stops at
-# "<|start|>assistant", so writing the answer recipient into the prompt skips
-# thinking. The template rejects efforts other than low/medium/high/xhigh, so
-# it still receives "low", which the answer recipient makes unused.
-_MUSE_GLIMMER_REASONING_EFFORT = "low"
+# "<|start|>assistant", so with thinking off the answer recipient is written into
+# the prompt, which skips thinking. The template has no "off" effort and rejects
+# values other than low/medium/high/xhigh, so with thinking off it still receives
+# "low", which the answer recipient makes unused.
+_MUSE_GLIMMER_REASONING_EFFORT_DEFAULT = "medium"
+_MUSE_GLIMMER_REASONING_EFFORT_OFF = "off"
+_MUSE_GLIMMER_REASONING_EFFORT_VALUES = {"low", "medium", "high", "xhigh"}
+_MUSE_GLIMMER_TEMPLATE_EFFORT_WHEN_OFF = "low"
+# Thinking and the answer are separate messages; their headers stay in the
+# output text, see _separate_muse_glimmer_reasoning().
+_MUSE_GLIMMER_MESSAGE_START = "<|start|>assistant"
+_MUSE_GLIMMER_MESSAGE_BODY = "<|message|>"
+_MUSE_GLIMMER_ANSWER_RECIPIENT = "user"
 _MUSE_GLIMMER_ANSWER_PREFIX = " to=user<|message|>"
 _MUSE_GLIMMER_GENERATION_PROMPT = (
     "{%- if add_generation_prompt -%}{{- '" + _MUSE_GLIMMER_ANSWER_PREFIX + "' -}}{%- endif -%}"
@@ -605,6 +615,22 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
                 log_level_hint,
             )
 
+    # Muse Glimmer effort is also a chat-template argument.
+    muse_glimmer_overrides = config_obj.get("muse-glimmer")
+    if isinstance(muse_glimmer_overrides, dict) and "reasoning_effort" in muse_glimmer_overrides:
+        requested_effort = str(muse_glimmer_overrides.get("reasoning_effort") or "").strip().lower()
+        if requested_effort in _MUSE_GLIMMER_REASONING_EFFORT_VALUES:
+            chat_handler_overrides.setdefault("muse-glimmer", {})["reasoning_effort"] = requested_effort
+            text_chat_builder_overrides.setdefault("muse-glimmer", {})["reasoning_effort"] = requested_effort
+        else:
+            _simple_config_log(
+                "Warning: Invalid muse-glimmer.reasoning_effort; "
+                f"using {_MUSE_GLIMMER_REASONING_EFFORT_DEFAULT}. "
+                "Supported values: xhigh, high, medium, low. "
+                "Use muse-glimmer.enable_thinking=false to turn thinking off.",
+                log_level_hint,
+            )
+
     # Best-effort type coercion + clamping (never raise)
     def _as_int(x, d):
         try:
@@ -946,8 +972,11 @@ CHAT_HANDLER_KWARGS_MAP = {
     },
     "lfm2-vl": {},
     "lfm2.5-vl": {},
-    # The template and its effort argument are added by _chat_handler_init_kwargs().
-    "muse-glimmer": {},
+    # Translated into a template and its effort argument by _chat_handler_init_kwargs().
+    "muse-glimmer": {
+        "enable_thinking": False,
+        "reasoning_effort": _MUSE_GLIMMER_REASONING_EFFORT_DEFAULT,
+    },
     "paddleocr": {},
     "qwen2.5-vl": {"image_min_tokens": 1024},
     "qwen3-vl": {"image_min_tokens": 1024},
@@ -971,8 +1000,7 @@ TEXT_CHAT_BUILDER_CONFIG_MAP = {
     "gemma4": {"enable_thinking": False},
     "inkling2": {"enable_thinking": False, "reasoning_effort": _INKLING2_REASONING_EFFORT_DEFAULT},
     "minicpm-v-4.6": {"enable_thinking": False},
-    # Muse Glimmer always answers without thinking; its builder reads no config.
-    "muse-glimmer": {},
+    "muse-glimmer": {"enable_thinking": False, "reasoning_effort": _MUSE_GLIMMER_REASONING_EFFORT_DEFAULT},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
     "qwen4": {"enable_thinking": False, "reasoning_effort": _QWEN4_REASONING_EFFORT_DEFAULT},
@@ -982,6 +1010,7 @@ SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP = {
     "gemma4": {"enable_thinking": False},
     "inkling2": {"enable_thinking": False},
     "minicpm-v-4.6": {"enable_thinking": False},
+    "muse-glimmer": {"enable_thinking": False},
     "qwen3.5": {"enable_thinking": False},
     "qwen3.8": {"enable_thinking": False},
     "qwen4": {"enable_thinking": False},
@@ -1267,12 +1296,37 @@ def _inkling2_chat_template(model_path: str) -> str:
     return template + _INKLING2_GENERATION_PROMPT
 
 
-def _muse_glimmer_chat_template(model_path: str) -> str:
-    """Return the model's GGUF template followed by the answer recipient."""
+def _muse_glimmer_reasoning_effort(enable_thinking: Any, reasoning_effort: Any) -> str:
+    """Return the Muse Glimmer effort; "off" whenever thinking is disabled."""
+    if not bool(enable_thinking):
+        return _MUSE_GLIMMER_REASONING_EFFORT_OFF
+    effort = str(reasoning_effort or "").strip().lower()
+    if effort in _MUSE_GLIMMER_REASONING_EFFORT_VALUES:
+        return effort
+    return _MUSE_GLIMMER_REASONING_EFFORT_DEFAULT
+
+
+def _muse_glimmer_template_effort(effort: str) -> str:
+    """Return the value the template receives; it has no "off" value."""
+    if effort == _MUSE_GLIMMER_REASONING_EFFORT_OFF:
+        return _MUSE_GLIMMER_TEMPLATE_EFFORT_WHEN_OFF
+    return effort
+
+
+def _muse_glimmer_gguf_template(model_path: str) -> str:
+    """Return the model's GGUF chat template unchanged."""
     template = read_gguf_chat_template(model_path)
     if not template:
         raise RuntimeError(f"Muse Glimmer chat template not found in GGUF: {model_path}")
-    return template + _MUSE_GLIMMER_GENERATION_PROMPT
+    return template
+
+
+def _muse_glimmer_chat_template(model_path: str) -> str:
+    """Return the model's GGUF template followed by the answer recipient.
+
+    Used with thinking off.
+    """
+    return _muse_glimmer_gguf_template(model_path) + _MUSE_GLIMMER_GENERATION_PROMPT
 
 
 # model_path -> ((size, mtime_ns), formatter); the GGUF is read once per file version.
@@ -1282,8 +1336,9 @@ _MUSE_GLIMMER_TEXT_FORMATTERS: Dict[str, tuple[tuple[int, int], Any]] = {}
 def _muse_glimmer_text_formatter(model_path: str) -> Any:
     """Return a Jinja2ChatFormatter for the Muse Glimmer text-only prompt.
 
-    It renders the same template and environment as the Vision handler. BOS is
-    left out because create_completion adds it when tokenizing the prompt.
+    It renders the GGUF template unchanged, in the same environment as the
+    Vision handler; the caller appends the answer recipient when thinking is off.
+    BOS is left out because create_completion adds it when tokenizing the prompt.
     """
     stat = os.stat(model_path)
     file_version = (int(stat.st_size), int(stat.st_mtime_ns))
@@ -1292,7 +1347,7 @@ def _muse_glimmer_text_formatter(model_path: str) -> Any:
         return cached[1]
     formatter_cls = import_module("llama_cpp.llama_chat_format").Jinja2ChatFormatter
     formatter = formatter_cls(
-        template=_muse_glimmer_chat_template(model_path),
+        template=_muse_glimmer_gguf_template(model_path),
         eos_token="",
         bos_token="",
         add_generation_prompt=True,
@@ -1318,16 +1373,25 @@ def _chat_handler_init_kwargs(
     template read from model_path with the answer header appended; without
     model_path, as for the import-time factories, chat_format stays None.
 
-    Muse Glimmer always answers without thinking: it gets the GGUF template read
-    from model_path with the answer recipient appended, and the template's
-    required effort argument. Without model_path chat_format stays None.
+    Muse Glimmer also uses GenericMTMDChatHandler and receives only the template
+    effort. With thinking on it renders the embedded template, which leaves the
+    recipient to the model. With thinking off it gets the GGUF template read from
+    model_path with the answer recipient appended, and effort "low", which the
+    template requires; without model_path chat_format stays None.
     """
     init_kwargs = dict(handler_kwargs or {})
     if chat_format == "muse-glimmer":
+        effort = _muse_glimmer_reasoning_effort(
+            init_kwargs.pop("enable_thinking", False),
+            init_kwargs.pop("reasoning_effort", None),
+        )
         template_arguments = dict(init_kwargs.pop("extra_template_arguments", None) or {})
-        template_arguments["reasoning_effort"] = _MUSE_GLIMMER_REASONING_EFFORT
+        template_arguments["reasoning_effort"] = _muse_glimmer_template_effort(effort)
         init_kwargs["extra_template_arguments"] = template_arguments
-        init_kwargs["chat_format"] = _muse_glimmer_chat_template(model_path) if model_path else None
+        if effort == _MUSE_GLIMMER_REASONING_EFFORT_OFF and model_path:
+            init_kwargs["chat_format"] = _muse_glimmer_chat_template(model_path)
+        else:
+            init_kwargs["chat_format"] = None
         return init_kwargs
     if chat_format == "inkling2":
         enable_thinking = init_kwargs.pop("enable_thinking", False)
@@ -1443,6 +1507,8 @@ def _resolve_recorded_reasoning_effort(
     Qwen3.8 keeps its configured value. Qwen4 and Inkling 2 record the effort
     their chat template received, read from the same settings as the prompt path
     that ran: chat handler kwargs for Vision, text-builder config otherwise.
+    Muse Glimmer records "off" with thinking off, although its template then
+    receives "low", which goes unused.
     """
     model_family = _detect_model_family(model_path or "")
     if model_family == "qwen3.8":
@@ -1450,6 +1516,7 @@ def _resolve_recorded_reasoning_effort(
     template_effort = {
         "qwen4": _qwen4_template_reasoning_effort,
         "inkling2": _inkling2_template_reasoning_effort,
+        "muse-glimmer": _muse_glimmer_reasoning_effort,
     }.get(model_family or "")
     if template_effort is None:
         return None
@@ -2450,19 +2517,33 @@ def _build_inkling2_text_prompt(messages: List[Dict[str, Any]], config: dict[str
     return prompt, []
 
 
-def _build_muse_glimmer_text_prompt(model_path: str, messages: List[Dict[str, Any]]) -> tuple[str, list[str]]:
-    """Render the Muse Glimmer GGUF template, ending at the answer recipient.
+def _build_muse_glimmer_text_prompt(
+    model_path: str,
+    messages: List[Dict[str, Any]],
+    config: dict[str, Any],
+) -> tuple[str, list[str]]:
+    """Render the Muse Glimmer GGUF template; with thinking off, add the answer recipient.
 
     The template is rendered rather than reproduced because its system block
     (fixed lines, the current date, the recipient list) and its escaping are long.
+    With thinking on the prompt ends at "<|start|>assistant", as the template
+    does, and the model chooses the recipient, thinking first. History keeps
+    answers without thinking, so assistant turns hold only their answer.
     No stop strings are returned: the answer ends with <|eot|>, an end-of-generation
-    token.
+    token; a thinking message ends with <|eom|>, which does not stop generation.
     """
+    effort = _muse_glimmer_reasoning_effort(
+        config.get("enable_thinking", False),
+        config.get("reasoning_effort"),
+    )
     rendered = _muse_glimmer_text_formatter(model_path)(
         messages=messages,
-        reasoning_effort=_MUSE_GLIMMER_REASONING_EFFORT,
+        reasoning_effort=_muse_glimmer_template_effort(effort),
     )
-    return rendered.prompt, []
+    prompt = rendered.prompt
+    if effort == _MUSE_GLIMMER_REASONING_EFFORT_OFF:
+        prompt += _MUSE_GLIMMER_ANSWER_PREFIX
+    return prompt, []
 
 
 def _build_gemma4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
@@ -2572,7 +2653,7 @@ def _build_text_chat_request(
             "config": config,
         }
     if model_family == "muse-glimmer":
-        prompt, stop = _build_muse_glimmer_text_prompt(model_path, messages)
+        prompt, stop = _build_muse_glimmer_text_prompt(model_path, messages, config)
         return {
             "mode": "completion",
             "model_family": model_family,
@@ -2770,6 +2851,47 @@ def _separate_inkling2_reasoning(llm: Any, assistant_text: str) -> str:
         )
     log(f"Inkling 2 thinking removed: {len(split.reasoning)} chars", LOG_LEVEL_DEBUG)
     return split.answer
+
+
+def _separate_muse_glimmer_reasoning(assistant_text: str) -> str:
+    """Return only the answer of a Muse Glimmer generation that chose its recipient.
+
+    With thinking on the model writes its thinking to "self" and its answer to
+    "user" as separate messages. Their headers are ordinary text, so the split is
+    found in the output text. Output that starts without a recipient header, as
+    with thinking off, is returned unchanged.
+    """
+    split = split_answer_by_recipient(
+        assistant_text,
+        message_start=_MUSE_GLIMMER_MESSAGE_START,
+        message_body=_MUSE_GLIMMER_MESSAGE_BODY,
+        answer_recipient=_MUSE_GLIMMER_ANSWER_RECIPIENT,
+    )
+    if split is None:
+        return assistant_text
+    log = get_module_logger("LLM Session Chat")
+    if not split.answer.strip():
+        log(
+            "Warning: Muse Glimmer stopped before answering; its thinking was not kept. "
+            "Raise max_tokens or lower muse-glimmer.reasoning_effort.",
+            LOG_LEVEL_MINIMAL,
+        )
+    log(f"Muse Glimmer thinking removed: {len(split.reasoning)} chars", LOG_LEVEL_DEBUG)
+    return split.answer
+
+
+def _separate_model_reasoning(llm: Any, assistant_text: str) -> str:
+    """Remove thinking that the model family's own message markup delimits.
+
+    Inkling 2 is split by its context tokens and Muse Glimmer by its recipient
+    headers. Output of other families is returned unchanged.
+    """
+    model_family = _detect_model_family(str(getattr(llm, "model_path", "") or ""))
+    if model_family == "inkling2":
+        return _separate_inkling2_reasoning(llm, assistant_text)
+    if model_family == "muse-glimmer":
+        return _separate_muse_glimmer_reasoning(assistant_text)
+    return assistant_text
 
 
 def _strip_reasoning_output(text: str) -> str:
@@ -4531,7 +4653,7 @@ def _build_turn_execution_dependencies(
         "create_chat_completion_robust": _create_chat_completion_robust,
         "extract_stream_content": _extract_stream_content,
         "retry_kwargs_with_repeat_last_n_fallback": _retry_kwargs_with_repeat_last_n_fallback,
-        "separate_token_reasoning": _separate_inkling2_reasoning,
+        "separate_token_reasoning": _separate_model_reasoning,
         "strip_reasoning_output": _strip_reasoning_output,
         "next_turn_id": _next_turn_id,
         "now_iso": _now_iso_jst,

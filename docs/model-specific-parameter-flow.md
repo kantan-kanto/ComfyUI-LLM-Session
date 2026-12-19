@@ -461,37 +461,66 @@ to keep the text after the first answer header that follows the last
 Muse Glimmer normalizes to the canonical `muse-glimmer` family
 (`muse-glimmer`, `muse_glimmer`, `museglimmer`). Its template sends each
 assistant message to a recipient: thinking to `self`, the answer to `user`.
-The generation prompt stops at `<|start|>assistant`, so both paths write the
-answer recipient ` to=user<|message|>` after it and the model answers without
-thinking. The node does not offer thinking:
+The generation prompt stops at `<|start|>assistant`. Its effort is a
+chat-template argument, like Inkling 2:
 
 ```python
-CHAT_HANDLER_KWARGS_MAP["muse-glimmer"] = {}
-TEXT_CHAT_BUILDER_CONFIG_MAP["muse-glimmer"] = {}
+CHAT_HANDLER_KWARGS_MAP["muse-glimmer"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "medium",
+}
+
+TEXT_CHAT_BUILDER_CONFIG_MAP["muse-glimmer"] = {
+    "enable_thinking": False,
+    "reasoning_effort": "medium",
+}
+
+SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["muse-glimmer"] = {
+    "enable_thinking": False,
+}
 ```
 
-Neither entry has `enable_thinking`, so the Full-node input and Simple config
-never reach Muse Glimmer, and no summary forced override is needed. The
-template raises an error for any `reasoning_effort` other than `low`, `medium`,
-`high` or `xhigh`, so both paths pass `low`, which the answer recipient leaves
-unused.
+Simple config writes validated `muse-glimmer.reasoning_effort` values (`xhigh`,
+`high`, `medium`, `low`) into both override maps.
+`_muse_glimmer_reasoning_effort()` resolves one effort for both paths: `off`
+when thinking is disabled, otherwise the configured effort. The template has
+no off value and raises an error for anything other than `low`, `medium`,
+`high` or `xhigh`, so `_muse_glimmer_template_effort()` passes `low` for `off`.
+With thinking off both paths write the answer recipient ` to=user<|message|>`
+after the generation prompt, so the model answers without thinking and `low`
+goes unused. History records `off`.
 
-Vision mode uses `GenericMTMDChatHandler`. `_chat_handler_init_kwargs()`
-receives the model path, reads `tokenizer.chat_template` from the GGUF with
+Vision mode uses `GenericMTMDChatHandler`. With thinking off
+`_chat_handler_init_kwargs()` receives the model path, reads
+`tokenizer.chat_template` from the GGUF with
 `core.gguf_metadata.read_gguf_chat_template()`, and passes it with the answer
-recipient appended as `chat_format`, together with
-`extra_template_arguments={"reasoning_effort": "low"}`. The import-time
-factories have no model path and get `chat_format=None`.
+recipient appended as `chat_format`. With thinking on it passes
+`chat_format=None`, which renders the embedded template unchanged. Either way
+only `extra_template_arguments={"reasoning_effort": <template effort>}` carries
+the effort. The import-time factories have no model path and get
+`chat_format=None`.
 
 Unlike the other text-only builders, `_build_muse_glimmer_text_prompt()` does
 not reproduce the template by hand. Its system message holds fixed lines, the
 current date and a recipient list, and its content is escaped, so the builder
-renders the same template with llama-cpp-python's `Jinja2ChatFormatter`, the
-environment the Vision handler uses. It passes an empty `bos_token` because
+renders the GGUF template unchanged with llama-cpp-python's
+`Jinja2ChatFormatter`, the environment the Vision handler uses, and appends the
+answer recipient with thinking off. It passes an empty `bos_token` because
 `create_completion` adds BOS when it tokenizes the prompt. The compiled
 formatter is cached per model path and reread when the file's size or
 modification time changes. No stop strings are returned: the answer ends with
-`<|eot|>`, an end-of-generation token.
+`<|eot|>`, an end-of-generation token, while a thinking message ends with
+`<|eom|>`, which does not stop generation.
+
+With thinking on, the model writes ` to=self<|message|>` and its thinking,
+then `<|start|>assistant to=user<|message|>` and its answer. `<|start|>` and
+`<|message|>` are ordinary tokens, so these headers stay in the output text;
+`<|eom|>` decodes to no text. The node injects `_separate_model_reasoning()`
+into services as the `separate_token_reasoning` dependency. For Muse Glimmer
+it calls `core.reasoning_tokens.split_answer_by_recipient()`, which keeps the
+text of the last message to `user`. Output that does not start with a recipient
+header, as with thinking off, passes through unchanged. Inkling 2 output goes
+to `_separate_inkling2_reasoning()`; other families pass through unchanged.
 
 ## Checklist For Adding A Model-Specific Parameter
 
