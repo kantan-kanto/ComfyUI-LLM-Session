@@ -1,7 +1,7 @@
 # Known Issues
 
 - Status: Canonical
-- Last reviewed: 2026-12-05
+- Last reviewed: 2026-12-20
 - Update when: A listed issue changes status or a new issue is added.
 
 This file keeps both open and resolved issue records in place so history and
@@ -110,6 +110,11 @@ regression context remain easy to follow. To find active work, check the
   - test5 began with `<|channel>` and saved reasoning-style English planning text as the assistant response.
 - Impact: Medium. Some runs still produce usable final Japanese text, but other runs can expose or persist intermediate reasoning/channel text instead of the requested final answer.
 - Notes: This was observed while testing advanced Simple config seed behavior. The seed/null-seed behavior itself was correct; this issue appears specific to Gemma4 text-only output behavior.
+- Investigation (2026-12-20):
+  - `_build_gemma4_text_prompt()` writes Gemma 3 turn markers (`<start_of_turn>`, `<end_of_turn>`) and folds the system prompt into the first user turn. Gemma 4 vocabularies have neither marker, so they are tokenized as plain text. The Gemma 4 GGUF chat templates use `<|turn>role\n...<turn|>` and a `system` turn.
+  - The templates differ by GGUF. With `enable_thinking=false`, the local 12B, 26B-A4B and 31B GGUFs (qat heretic Q4_0) end the generation prompt with an empty thought channel, `<|channel>thought\n<channel|>`; the E2B and E4B GGUFs (heretic Q8_K_XL) do not. With `enable_thinking=true`, all of them put `<|think|>` at the top of the system turn. One hand-built prompt cannot match both, which matches the builder history: an empty thought channel first, then `<|think|>` only.
+  - A scratch comparison (not a test) sent the same three-turn Japanese conversation with thinking off, three seeds per turn, as the builder's prompt and as the GGUF template rendered with `enable_thinking=False`, through `create_completion`. On 26B-A4B, the builder's prompt gave output with `<|channel>thought` in 7 of 9 runs (one of them also repeated the previous user turn with `<start_of_turn>`) and an empty reply in the other 2; the template's prompt gave a clean answer in 9 of 9. On E4B both gave clean answers in 9 of 9.
+  - Rendering the GGUF template with `enable_thinking` passed in, as the Muse Glimmer text path does, is the candidate fix. It changes Gemma 4 prompts, so saved KV states would not be reused once, and summaries would change too.
 - Regression status: Not covered yet.
 
 ## Turn history records the Qwen3.8 reasoning_effort for every model
