@@ -11,7 +11,6 @@ regression context remain easy to follow. To find active work, check the
 ## Open Issues
 
 - [Summary updated_at can be newer than history meta saved_at](#summary-updated_at-can-be-newer-than-history-meta-saved_at)
-- [Gemma4 text-only output can enter channel/thought token sequences](#gemma4-text-only-output-can-enter-channelthought-token-sequences)
 - [KV_cache gains less in Vision mode](#kv_cache-gains-less-in-vision-mode)
 
 ## Status Legend
@@ -96,7 +95,7 @@ regression context remain easy to follow. To find active work, check the
 - Regression status: Not covered yet.
 
 ## Gemma4 text-only output can enter channel/thought token sequences
-- Status: Open
+- Status: Resolved (2026-12-20)
 - First recorded: 2026-06-12
 - Scope: `LLM Session Chat` text-only generation with Gemma4-family GGUF models
 - Symptom: Gemma4 text-only output can start with or enter channel/thought token sequences even when `enable_thinking=false`.
@@ -116,7 +115,7 @@ regression context remain easy to follow. To find active work, check the
   - A scratch comparison (not a test) sent the same three-turn Japanese conversation with thinking off, three seeds per turn, as the builder's prompt and as the GGUF template rendered with `enable_thinking=False`, through `create_completion`. On 26B-A4B, the builder's prompt gave output with `<|channel>thought` in 7 of 9 runs (one of them also repeated the previous user turn with `<start_of_turn>`) and an empty reply in the other 2; the template's prompt gave a clean answer in 9 of 9. On E4B both gave clean answers in 9 of 9.
   - Rendering the GGUF template with `enable_thinking` passed in, as the Muse Glimmer text path does, is the candidate fix. It changes Gemma 4 prompts, so saved KV states would not be reused once, and summaries would change too.
   - In ComfyUI, 26B-A4B with thinking off printed `<|channel>thought` and `<channel|>` before every answer. Switching the same session to thinking on gave a reply of only `<|channel>`, which was saved to history, and the next turn produced no tokens and failed. A scratch run of that history with thinking on and `repeat_penalty=1.12` gave broken markers from the builder's prompt (`<thought}`, `_thought`, `<end_of_start_turn>`) in 3 of 3 runs and the template's `<|channel>thought` in 3 of 3.
-- Fix (2026-12-20): `_build_gemma4_text_prompt()` renders the GGUF template with `enable_thinking`. Status stays Open until the fix is confirmed in ComfyUI. Not fixed by it: when generation stops before `<channel|>`, as when `max_tokens` runs out during thinking, the thinking text stays in the reply and history.
+- Resolution: `_build_gemma4_text_prompt()` renders the GGUF template with `enable_thinking`. Confirmed in ComfyUI with 26B-A4B in text-only mode: with thinking off no channel markers were printed, and with thinking on only the answer was kept. Not fixed by it: when generation stops before `<channel|>`, as when `max_tokens` runs out during thinking, the thinking text stays in the reply and history.
 - Regression status: Covered by `test_gemma4_text_prompt_follows_gguf_template_instead_of_gemma3_turn_markers`.
 
 ## Turn history records the Qwen3.8 reasoning_effort for every model
