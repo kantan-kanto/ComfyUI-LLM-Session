@@ -2546,40 +2546,39 @@ def _build_muse_glimmer_text_prompt(
     return prompt, []
 
 
-def _build_gemma4_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
-    system_parts: List[str] = []
-    turns: List[tuple[str, str]] = []
-    enable_thinking = bool(config.get("enable_thinking", False))
+def _build_gemma4_text_prompt(
+    model_path: str,
+    messages: List[Dict[str, Any]],
+    config: dict[str, Any],
+) -> tuple[str, list[str]]:
+    """Render the Gemma 4 GGUF template with enable_thinking.
 
+    The template differs by GGUF: with thinking off, some (12B, 26B-A4B, 31B)
+    end the prompt with an empty thought channel and others (E2B, E4B) do not,
+    so the prompt is rendered rather than reproduced. System messages are joined
+    into one leading system message, and content parts become plain text.
+    No stop strings are returned: <turn|> and <eos> end generation as
+    end-of-generation tokens.
+    """
+    system_parts: List[str] = []
+    turns: List[Dict[str, str]] = []
     for message in messages:
         role = str((message or {}).get("role") or "")
         content = _message_content_to_text((message or {}).get("content"))
         if role == "system":
             if content.strip():
                 system_parts.append(content.strip())
-            continue
-        if role == "user":
-            turns.append(("user", content))
-            continue
-        if role == "assistant":
-            turns.append(("model", content))
+        elif role in ("user", "assistant"):
+            turns.append({"role": role, "content": content})
 
-    system_message = "\n\n".join(system_parts).strip()
-    if enable_thinking:
-        system_message = f"<|think|>\n{system_message}".strip()
-    if system_message:
-        if turns and turns[0][0] == "user":
-            role, content = turns[0]
-            turns[0] = (role, f"{system_message}\n\n{content}".strip())
-        else:
-            turns.insert(0, ("user", system_message))
-
-    prompt = ""
-    for role, content in turns:
-        prompt += f"<start_of_turn>{role}\n{content}<end_of_turn>\n"
-
-    prompt += "<start_of_turn>model\n"
-    return prompt, ["<end_of_turn>", "<eos>"]
+    template_messages = turns
+    if system_parts:
+        template_messages = [{"role": "system", "content": "\n\n".join(system_parts)}] + turns
+    rendered = _gguf_text_formatter(model_path, "Gemma 4")(
+        messages=template_messages,
+        enable_thinking=bool(config.get("enable_thinking", False)),
+    )
+    return rendered.prompt, []
 
 
 def _build_minicpm_v46_text_prompt(messages: List[Dict[str, Any]], config: dict[str, Any]) -> tuple[str, list[str]]:
@@ -2662,7 +2661,7 @@ def _build_text_chat_request(
             "config": config,
         }
     if model_family == "gemma4":
-        prompt, stop = _build_gemma4_text_prompt(messages, config)
+        prompt, stop = _build_gemma4_text_prompt(model_path, messages, config)
         return {
             "mode": "completion",
             "model_family": model_family,

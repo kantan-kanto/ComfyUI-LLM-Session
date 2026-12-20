@@ -4,6 +4,18 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Fixed
+  - Gemma 4 in text-only mode (mmproj `Not required`) now builds its prompt
+    from the chat template in the model GGUF and passes `enable_thinking` to
+    it. The prompt used Gemma 3 turn markers, which Gemma 4 reads as plain
+    text, so 26B-A4B with thinking off often began its reply with
+    `<|channel>thought` and `<channel|>` or returned an empty reply, and with
+    thinking on it could write broken thinking markers. Prompts for Gemma 4
+    change, so a saved `KV_cache` state from an earlier version is not reused
+    once. (#12)
+
 ## [1.9.0] - 2026-12-19
 
 - Added

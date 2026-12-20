@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 
@@ -453,59 +455,133 @@ def test_reasoning_effort_does_not_prefix_qwen4_system_prompt(load_nodes_module)
 
 
 
-def test_gemma4_text_builder_consumes_enable_thinking_false(load_nodes_module):
+# A reduced Gemma 4 GGUF template: BOS, a system turn that starts with <|think|>
+# when thinking is on, <|turn>role ... <turn|> turns with assistant as "model",
+# and a generation prompt that, in the 12B/26B-A4B/31B templates, ends with an
+# empty thought channel when thinking is off. The E2B/E4B templates leave it out.
+_GEMMA4_TEMPLATE = (
+    "{{- bos_token -}}"
+    "{%- set thinking = enable_thinking is defined and enable_thinking -%}"
+    "{%- set loop_messages = messages -%}"
+    "{%- if thinking or messages[0]['role'] == 'system' -%}"
+    "{{- '<|turn>system\\n' -}}"
+    "{%- if thinking -%}{{- '<|think|>\\n' -}}{%- endif -%}"
+    "{%- if messages[0]['role'] == 'system' -%}"
+    "{{- messages[0]['content'] | trim -}}"
+    "{%- set loop_messages = messages[1:] -%}"
+    "{%- endif -%}"
+    "{{- '<turn|>\\n' -}}"
+    "{%- endif -%}"
+    "{%- for message in loop_messages -%}"
+    "{%- set role = 'model' if message['role'] == 'assistant' else message['role'] -%}"
+    "{{- '<|turn>' + role + '\\n' + message['content'] | trim + '<turn|>\\n' -}}"
+    "{%- endfor -%}"
+    "{%- if add_generation_prompt -%}{{- '<|turn>model\\n' -}}"
+    "@EMPTY_CHANNEL@"
+    "{%- endif -%}"
+)
+_GEMMA4_EMPTY_THOUGHT_CHANNEL = "{%- if not thinking -%}{{- '<|channel>thought\\n<channel|>' -}}{%- endif -%}"
+_GEMMA4_TEMPLATES = {
+    "gemma-4-26B-A4B-it-Q4_0.gguf": _GEMMA4_TEMPLATE.replace("@EMPTY_CHANNEL@", _GEMMA4_EMPTY_THOUGHT_CHANNEL),
+    "gemma-4-E4B-it-Q8_0.gguf": _GEMMA4_TEMPLATE.replace("@EMPTY_CHANNEL@", ""),
+}
+
+
+@pytest.fixture
+def gemma4_model(load_nodes_module, monkeypatch, tmp_path):
     module = load_nodes_module()
-    messages = [
-        {"role": "system", "content": "System rules."},
-        {"role": "user", "content": "Hello"},
-    ]
+    for name in _GEMMA4_TEMPLATES:
+        (tmp_path / name).write_bytes(b"GGUF")
+
+    def fake_read(path):
+        return _GEMMA4_TEMPLATES[os.path.basename(path)]
+
+    monkeypatch.setattr(module, "read_gguf_chat_template", fake_read)
+    monkeypatch.setattr(module, "_GGUF_TEXT_FORMATTERS", {})
+    return module, tmp_path
+
+
+_GEMMA4_MESSAGES = [
+    {"role": "system", "content": "Rule A."},
+    {"role": "system", "content": "Rule B."},
+    {"role": "user", "content": "U1"},
+    {"role": "assistant", "content": "A1"},
+    {"role": "user", "content": [{"type": "text", "text": "U2"}]},
+]
+_GEMMA4_TURNS = "<|turn>user\nU1<turn|>\n<|turn>model\nA1<turn|>\n<|turn>user\nU2<turn|>\n<|turn>model\n"
+
+
+@pytest.mark.parametrize(
+    ("model_name", "enable_thinking", "expected_prompt"),
+    [
+        (
+            "gemma-4-26B-A4B-it-Q4_0.gguf",
+            False,
+            "<|turn>system\nRule A.\n\nRule B.<turn|>\n" + _GEMMA4_TURNS + "<|channel>thought\n<channel|>",
+        ),
+        (
+            "gemma-4-26B-A4B-it-Q4_0.gguf",
+            True,
+            "<|turn>system\n<|think|>\nRule A.\n\nRule B.<turn|>\n" + _GEMMA4_TURNS,
+        ),
+        (
+            "gemma-4-E4B-it-Q8_0.gguf",
+            False,
+            "<|turn>system\nRule A.\n\nRule B.<turn|>\n" + _GEMMA4_TURNS,
+        ),
+        (
+            "gemma-4-E4B-it-Q8_0.gguf",
+            True,
+            "<|turn>system\n<|think|>\nRule A.\n\nRule B.<turn|>\n" + _GEMMA4_TURNS,
+        ),
+    ],
+)
+def test_gemma4_text_prompt_follows_gguf_template_instead_of_gemma3_turn_markers(
+    gemma4_model, model_name, enable_thinking, expected_prompt
+):
+    module, model_dir = gemma4_model
 
     request = module._build_text_chat_request(
-        model_path="C:/models/LLM/Gemma-4-31B-it.gguf",
+        model_path=str(model_dir / model_name),
         mmproj_path=module._MMPROJ_NOT_REQUIRED,
-        messages=messages,
-        text_chat_builder_overrides={"gemma4": {"enable_thinking": False}},
+        messages=_GEMMA4_MESSAGES,
+        text_chat_builder_overrides={"gemma4": {"enable_thinking": enable_thinking}},
     )
 
     assert request is not None
     assert request["model_family"] == "gemma4"
-    assert request["config"]["enable_thinking"] is False
-    assert "System rules.\n\nHello" in request["prompt"]
-    assert request["prompt"].endswith("<start_of_turn>model\n")
-    assert "<|think|>" not in request["prompt"]
-    assert "<|channel>thought\n<channel|>" not in request["prompt"]
-    assert request["stop"] == ["<end_of_turn>", "<eos>"]
+    assert request["config"]["enable_thinking"] is enable_thinking
+    # No BOS text: create_completion adds the BOS token itself.
+    assert request["prompt"] == expected_prompt
+    assert "<start_of_turn>" not in request["prompt"]
+    # <turn|> and <eos> are end-of-generation tokens.
+    assert request["stop"] == []
 
 
-def test_gemma4_text_builder_consumes_enable_thinking_true(load_nodes_module):
-    module = load_nodes_module()
-    messages = [{"role": "user", "content": "Think if needed."}]
+def test_gemma4_text_prompt_without_system_message_starts_with_the_user_turn(gemma4_model):
+    module, model_dir = gemma4_model
 
     request = module._build_text_chat_request(
-        model_path="C:/models/LLM/Gemma4-31B-it.gguf",
-        mmproj_path="",
-        messages=messages,
-        text_chat_builder_overrides={"gemma4": {"enable_thinking": True}},
+        model_path=str(model_dir / "gemma-4-E4B-it-Q8_0.gguf"),
+        mmproj_path=None,
+        messages=[{"role": "system", "content": "  "}, {"role": "user", "content": "Hello"}],
     )
 
-    assert request is not None
-    assert request["config"]["enable_thinking"] is True
-    assert request["prompt"].startswith("<start_of_turn>user\n<|think|>\n\nThink if needed.")
-    assert request["prompt"].endswith("<start_of_turn>model\n")
-    assert "<|channel>thought\n<channel|>" not in request["prompt"]
+    assert request["prompt"] == "<|turn>user\nHello<turn|>\n<|turn>model\n"
 
 
-def test_gemma4_summary_forced_override_wins_over_request_override(load_nodes_module):
-    module = load_nodes_module()
+def test_gemma4_summary_forced_override_wins_over_request_override(gemma4_model):
+    module, model_dir = gemma4_model
+    model_path = str(model_dir / "gemma-4-26B-A4B-it-Q4_0.gguf")
 
     overrides = module._merge_text_chat_builder_overrides(
-        model_path="C:/models/LLM/gemma-4-31B-it.gguf",
+        model_path=model_path,
         base_overrides={"gemma4": {"enable_thinking": True}},
         forced_overrides_map=module.SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP,
     )
 
     request = module._build_text_chat_request(
-        model_path="C:/models/LLM/gemma-4-31B-it.gguf",
+        model_path=model_path,
         mmproj_path=None,
         messages=[{"role": "user", "content": "Summarize."}],
         text_chat_builder_overrides=overrides,
@@ -514,9 +590,7 @@ def test_gemma4_summary_forced_override_wins_over_request_override(load_nodes_mo
     assert overrides == {"gemma4": {"enable_thinking": False}}
     assert request is not None
     assert request["config"]["enable_thinking"] is False
-    assert request["prompt"].endswith("<start_of_turn>model\n")
-    assert "<|think|>" not in request["prompt"]
-    assert "<|channel>thought\n<channel|>" not in request["prompt"]
+    assert request["prompt"] == "<|turn>user\nSummarize.<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
 
 
 def test_minicpm_v46_text_builder_consumes_enable_thinking_false(load_nodes_module):

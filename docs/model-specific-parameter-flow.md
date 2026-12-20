@@ -1,7 +1,7 @@
 # Model-Specific Parameter Flow
 
 - Status: Canonical
-- Last reviewed: 2026-12-19
+- Last reviewed: 2026-12-20
 - Update when: Model-family maps or parameter precedence behavior changes.
 
 This document defines the implementation rules for model-family-specific
@@ -309,6 +309,19 @@ SUMMARY_TEXT_CHAT_BUILDER_FORCE_MAP["gemma4"] = {"enable_thinking": False}
 
 This ensures vision chat handlers, text-only prompt building, and summary
 generation all suppress thinking behavior by default.
+
+In text-only mode `_build_gemma4_text_prompt()` renders the chat template from
+the model GGUF with llama-cpp-python's `Jinja2ChatFormatter` and passes
+`enable_thinking` to it. The template differs by GGUF: with thinking off, the
+12B, 26B-A4B and 31B templates end the prompt with an empty thought channel
+(`<|channel>thought\n<channel|>`) and the E2B and E4B templates do not; with
+thinking on, the templates put `<|think|>` at the top of the system turn.
+Rendering keeps each GGUF's own form. System messages are joined into one
+leading system message, and no stop strings are returned because `<turn|>`
+and `<eos>` are end-of-generation tokens. A GGUF without a chat template stops
+with an error. Past model turns render without the empty thought channel, so
+with those templates and `KV_cache` the next turn's prompt matches a saved
+state only up to the previous answer.
 
 ### MiniCPM-V-4.6
 
