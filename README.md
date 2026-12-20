@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.9.0
+**Version:** 1.9.1
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -371,7 +371,8 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.9.0
+### Current Version: 1.9.1
 
-- Muse Glimmer 1.5 (Muse-Glimmer-1.5-30B) runs in text-only and Vision mode, with thinking off by default. With `enable_thinking`, only the answer is kept as the reply and in history; Simple JSON `muse-glimmer.reasoning_effort` sets the effort.
+- Gemma 4 in text-only mode builds its prompt from the chat template in the model GGUF, so `enable_thinking` works as set: 26B-A4B no longer prints `<|channel>thought` with thinking off or writes broken thinking markers with thinking on.
+- Muse Glimmer 1.5 (since 1.9.0) runs in text-only and Vision mode; see [COMPATIBILITY.md](COMPATIBILITY.md).
 - See [CHANGELOG.md](CHANGELOG.md), [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.

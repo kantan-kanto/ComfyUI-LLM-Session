@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.9.1] - 2026-12-20
 
 - Fixed
   - Gemma 4 in text-only mode (mmproj `Not required`) now builds its prompt
@@ -15,6 +15,10 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     thinking on it could write broken thinking markers. Prompts for Gemma 4
     change, so a saved `KV_cache` state from an earlier version is not reused
     once. (#12)
+- Documentation
+  - The README introduction and the package description list recently tested
+    models (Muse Glimmer 1.5, Inkling 2 Mini, Qwen4, Qwen3.6, Qwen3.5, Gemma 4,
+    MiniCPM-V and Nemotron) instead of older model families.
 
 ## [1.9.0] - 2026-12-19
 
