@@ -308,7 +308,7 @@ def muse_glimmer_model(load_nodes_module, monkeypatch, tmp_path):
         return _MUSE_GLIMMER_TEMPLATE
 
     monkeypatch.setattr(module, "read_gguf_chat_template", fake_read)
-    monkeypatch.setattr(module, "_MUSE_GLIMMER_TEXT_FORMATTERS", {})
+    monkeypatch.setattr(module, "_GGUF_TEXT_FORMATTERS", {})
     return module, str(model_path), read_paths
 
 

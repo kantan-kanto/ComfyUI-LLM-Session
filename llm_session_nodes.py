@@ -1313,11 +1313,11 @@ def _muse_glimmer_template_effort(effort: str) -> str:
     return effort
 
 
-def _muse_glimmer_gguf_template(model_path: str) -> str:
-    """Return the model's GGUF chat template unchanged."""
+def _gguf_chat_template(model_path: str, model_name: str) -> str:
+    """Return the model's GGUF chat template unchanged; model_name labels the error."""
     template = read_gguf_chat_template(model_path)
     if not template:
-        raise RuntimeError(f"Muse Glimmer chat template not found in GGUF: {model_path}")
+        raise RuntimeError(f"{model_name} chat template not found in GGUF: {model_path}")
     return template
 
 
@@ -1326,33 +1326,33 @@ def _muse_glimmer_chat_template(model_path: str) -> str:
 
     Used with thinking off.
     """
-    return _muse_glimmer_gguf_template(model_path) + _MUSE_GLIMMER_GENERATION_PROMPT
+    return _gguf_chat_template(model_path, "Muse Glimmer") + _MUSE_GLIMMER_GENERATION_PROMPT
 
 
 # model_path -> ((size, mtime_ns), formatter); the GGUF is read once per file version.
-_MUSE_GLIMMER_TEXT_FORMATTERS: Dict[str, tuple[tuple[int, int], Any]] = {}
+_GGUF_TEXT_FORMATTERS: Dict[str, tuple[tuple[int, int], Any]] = {}
 
 
-def _muse_glimmer_text_formatter(model_path: str) -> Any:
-    """Return a Jinja2ChatFormatter for the Muse Glimmer text-only prompt.
+def _gguf_text_formatter(model_path: str, model_name: str) -> Any:
+    """Return a Jinja2ChatFormatter that renders the model's GGUF template for a text-only prompt.
 
-    It renders the GGUF template unchanged, in the same environment as the
-    Vision handler; the caller appends the answer recipient when thinking is off.
-    BOS is left out because create_completion adds it when tokenizing the prompt.
+    It renders the template unchanged, in the same environment as the Vision
+    handler; callers add what their family needs after it. BOS is left out
+    because create_completion adds it when tokenizing the prompt.
     """
     stat = os.stat(model_path)
     file_version = (int(stat.st_size), int(stat.st_mtime_ns))
-    cached = _MUSE_GLIMMER_TEXT_FORMATTERS.get(model_path)
+    cached = _GGUF_TEXT_FORMATTERS.get(model_path)
     if cached is not None and cached[0] == file_version:
         return cached[1]
     formatter_cls = import_module("llama_cpp.llama_chat_format").Jinja2ChatFormatter
     formatter = formatter_cls(
-        template=_muse_glimmer_gguf_template(model_path),
+        template=_gguf_chat_template(model_path, model_name),
         eos_token="",
         bos_token="",
         add_generation_prompt=True,
     )
-    _MUSE_GLIMMER_TEXT_FORMATTERS[model_path] = (file_version, formatter)
+    _GGUF_TEXT_FORMATTERS[model_path] = (file_version, formatter)
     return formatter
 
 
@@ -2536,7 +2536,7 @@ def _build_muse_glimmer_text_prompt(
         config.get("enable_thinking", False),
         config.get("reasoning_effort"),
     )
-    rendered = _muse_glimmer_text_formatter(model_path)(
+    rendered = _gguf_text_formatter(model_path, "Muse Glimmer")(
         messages=messages,
         reasoning_effort=_muse_glimmer_template_effort(effort),
     )
