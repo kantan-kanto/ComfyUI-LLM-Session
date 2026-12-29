@@ -65,6 +65,9 @@ Values:
 Recommended usage:
 - Increase gradually and find a stable value for your VRAM budget.
 - If model loading fails, reduce `n_gpu_layers`.
+- If a large model runs out of memory while loading with `-1` on an integrated
+  GPU, try `advanced_backend_kwargs.load_mode: 0` in Simple-node JSON. See
+  [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md).
 
 ---
 

@@ -266,6 +266,53 @@ configured `n_ubatch` will be limited.
 A larger `n_ubatch` increases backend compute-buffer memory. Changing either
 value reloads the model on the next run.
 
+## Model Load Mode
+
+Simple-node JSON can choose how llama.cpp reads the model file into memory:
+
+```json
+{
+  "n_gpu_layers": -1,
+  "advanced_backend_kwargs": {
+    "load_mode": 0
+  }
+}
+```
+
+- `advanced_backend_kwargs.load_mode`:
+  - `-1`: automatic; the backend chooses. This is the backend default.
+  - `0`: read the file without memory mapping.
+  - `1`: memory-map the file (mmap).
+
+The setting changes memory use and load time, not the reply. It applies to both
+Simple nodes and to every model loaded with this config file; in Dialogue Cycle
+the same value is used for model A and model B. Full nodes do not expose it.
+
+- Try `0` with `n_gpu_layers: -1` on an integrated GPU, which shares system RAM.
+  With mmap, the mapped file and the copy made for the GPU can both occupy RAM
+  while the model loads, so a large model can run out of memory.
+- Keep `-1` or use `1` with `n_gpu_layers: 0`, above all for a model larger than
+  the free RAM. The system can drop mapped pages and read them again, while `0`
+  needs RAM for all the weights it loads.
+
+Example load times with `n_gpu_layers: -1` on an Intel Arc 130T (32 GB RAM
+shared with the GPU, SYCL build, one run each):
+
+| Model | `load_mode` unset | `load_mode: 0` |
+| --- | --- | --- |
+| Qwen4-35B-A3B (IQ4_XS) | 84 s | 19 s |
+| Gemma 4 26B-A4B (Q4_0) | 63 s | 20 s |
+| Inkling 2 Mini (Q4_K_XL) | 61 s | 20 s |
+
+Results depend on the hardware, the free RAM, and the backend version.
+
+Missing or `null` values are omitted, so the backend default applies. Other
+values, including the llama.cpp modes that lock the model in RAM (`2` and `3`)
+and direct I/O (`4`), are ignored with a warning. If the installed
+`llama-cpp-python` does not have `load_mode`, the node prints a warning and
+loads the model without it. Changing the value reloads the model on the next
+run.
+
 ## Backend Log Verbosity and `logits_all`
 
 Two more model-load settings are available in `advanced_backend_kwargs` for
@@ -460,8 +507,8 @@ disabled). Other models do not record it.
 ### Other Advanced Parameters
 
 Unsupported parameters such as `typical_p`, the Mirostat fields, and the
-`advanced_backend_kwargs` keys other than `n_batch`, `n_ubatch`, `verbosity`,
-and `logits_all` that are
+`advanced_backend_kwargs` keys other than `n_batch`, `n_ubatch`, `load_mode`,
+`verbosity`, and `logits_all` that are
 listed in `config/simple_advanced.example.json` are currently ignored. When
 `log_level` is not `minimal`, the node prints a warning for those unsupported
 keys.
@@ -587,8 +634,8 @@ the config:
 `config/simple_advanced.example.json` includes experimental fields for future
 advanced backend or generation settings. Supported normal-generation keys are
 `seed`, `top_k`, `min_p`, `present_penalty`, and `image_max_pixels`; summary generation supports
-`seed` only; backend loading supports `n_batch`, `n_ubatch`, `verbosity`, and
-`logits_all`. Other advanced keys remain inactive.
+`seed` only; backend loading supports `n_batch`, `n_ubatch`, `load_mode`,
+`verbosity`, and `logits_all`. Other advanced keys remain inactive.
 
 `tensor_split` is an advanced backend-style setting, but it is intentionally
 kept outside `advanced_backend_kwargs` for now to avoid breaking existing

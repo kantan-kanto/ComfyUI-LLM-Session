@@ -283,6 +283,110 @@ def test_model_manager_retries_without_verbosity_when_backend_rejects_it(
     assert "rejected 'verbosity'" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("load_mode", [-1, 0, 1])
+def test_simple_defaults_accept_load_mode(load_nodes_module, tmp_path, capsys, load_mode):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    defaults = module._load_simple_defaults(
+        _write_config(tmp_path, {"advanced_backend_kwargs": {"load_mode": load_mode}})
+    )
+
+    assert defaults["advanced_backend_kwargs"] == {"load_mode": load_mode}
+    assert "Warning" not in capsys.readouterr().out
+
+
+def test_simple_defaults_omit_null_load_mode_without_warning(load_nodes_module, tmp_path, capsys):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    defaults = module._load_simple_defaults(
+        _write_config(tmp_path, {"advanced_backend_kwargs": {"load_mode": None}})
+    )
+
+    assert defaults["advanced_backend_kwargs"] == {}
+    assert "Warning" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("invalid", [-2, 2, 3, 4, True, False, "0", 0.0])
+def test_simple_defaults_ignore_invalid_load_mode_with_warning(load_nodes_module, tmp_path, capsys, invalid):
+    module = load_nodes_module(available_models=["dummy.gguf"])
+
+    defaults = module._load_simple_defaults(
+        _write_config(tmp_path, {"advanced_backend_kwargs": {"load_mode": invalid}})
+    )
+
+    assert defaults["advanced_backend_kwargs"] == {}
+    assert "Ignoring invalid advanced_backend_kwargs.load_mode" in capsys.readouterr().out
+
+
+def test_model_manager_passes_load_mode_only_when_configured(load_nodes_module, monkeypatch):
+    module = load_nodes_module()
+    calls = _patch_llama(module, monkeypatch)
+
+    _load(module, module.GGUFModelManager())
+    _load(module, module.GGUFModelManager(), {"load_mode": 0})
+
+    assert "load_mode" not in calls[0]
+    assert calls[1]["load_mode"] == 0
+
+
+def _patch_llama_rejecting(module, monkeypatch, rejected_keys, final_error=None):
+    calls = []
+
+    class OldLlama:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+            for key in rejected_keys:
+                if key in kwargs:
+                    raise TypeError(f"Llama.__init__() got an unexpected keyword argument '{key}'")
+            if final_error is not None:
+                raise final_error
+
+    monkeypatch.setattr(module, "LLAMA_CPP_AVAILABLE", True)
+    monkeypatch.setattr(module, "Llama", OldLlama)
+    return calls
+
+
+def test_model_manager_retries_without_load_mode_when_backend_rejects_it(
+    load_nodes_module, monkeypatch, capsys
+):
+    module = load_nodes_module()
+    calls = _patch_llama_rejecting(module, monkeypatch, ["load_mode"])
+
+    _load(module, module.GGUFModelManager(), {"load_mode": 0, "verbosity": 3})
+
+    assert len(calls) == 2
+    assert "load_mode" not in calls[1]
+    assert calls[1]["verbosity"] == 3
+    assert "rejected 'load_mode'" in capsys.readouterr().out
+
+
+def test_model_manager_drops_each_optional_key_the_backend_rejects(load_nodes_module, monkeypatch, capsys):
+    module = load_nodes_module()
+    calls = _patch_llama_rejecting(module, monkeypatch, ["verbosity", "load_mode"])
+
+    _load(module, module.GGUFModelManager(), {"load_mode": 0, "verbosity": 3, "n_ubatch": 1024})
+
+    assert len(calls) == 3
+    assert "load_mode" not in calls[2] and "verbosity" not in calls[2]
+    assert calls[2]["n_ubatch"] == 1024
+    out = capsys.readouterr().out
+    assert "rejected 'load_mode'" in out and "rejected 'verbosity'" in out
+
+
+def test_model_manager_raises_original_error_when_retry_without_load_mode_fails(
+    load_nodes_module, monkeypatch
+):
+    module = load_nodes_module()
+    retry_error = ValueError("Failed to load model from file")
+    calls = _patch_llama_rejecting(module, monkeypatch, ["load_mode"], retry_error)
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'load_mode'") as exc_info:
+        _load(module, module.GGUFModelManager(), {"load_mode": 0})
+
+    assert len(calls) == 2
+    assert exc_info.value.__cause__ is retry_error
+
+
 def test_model_manager_does_not_swallow_unrelated_type_error(load_nodes_module, monkeypatch):
     module = load_nodes_module()
 

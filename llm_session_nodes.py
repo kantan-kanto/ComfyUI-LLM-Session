@@ -149,7 +149,12 @@ _SIMPLE_WRAPPER_DEFAULTS: Dict[str, Any] = dict(SIMPLE_WRAPPER_DEFAULTS)
 _SIMPLE_ALLOWED_KEYS = set(_SIMPLE_DEFAULTS_BUILTIN.keys()) - {"schema_version"}
 _ADVANCED_GENERATION_ALLOWED_KEYS = {"seed", "top_k", "min_p", "present_penalty", "image_max_pixels"}
 _ADVANCED_SUMMARY_GENERATION_ALLOWED_KEYS = {"seed"}
-_ADVANCED_BACKEND_ALLOWED_KEYS = {"n_batch", "n_ubatch", "verbosity", "logits_all"}
+_ADVANCED_BACKEND_ALLOWED_KEYS = {"n_batch", "n_ubatch", "load_mode", "verbosity", "logits_all"}
+# llama.cpp load modes: -1 auto, 0 none (plain read), 1 mmap. The mlock modes pin
+# the model in RAM, which competes with other ComfyUI models, so they are left out.
+_ADVANCED_BACKEND_LOAD_MODES = (-1, 0, 1)
+# Llama(...) arguments that some llama-cpp-python builds do not have.
+_OPTIONAL_LLAMA_LOAD_KEYS = ("load_mode", "verbosity")
 # Gemma 4 image_max_tokens is fixed at 512; llama.cpp aborts when one image exceeds n_ubatch.
 _ADVANCED_BACKEND_BATCH_MIN = 512
 # Per-family "lora_adapters" entries in Simple config.
@@ -349,6 +354,37 @@ def _advanced_generation_kwargs(value: Any, log_level: str) -> Dict[str, Any]:
     return parsed
 
 
+def _create_llama_with_optional_keys(llama_kwargs: Dict[str, Any]) -> Any:
+    """Load the model, dropping only optional keys that the installed backend rejects by name."""
+    active_kwargs = dict(llama_kwargs)
+    first_error: Optional[TypeError] = None
+    while True:
+        try:
+            return Llama(**active_kwargs)
+        except Exception as e:
+            message = str(e).lower()
+            rejected = None
+            if isinstance(e, TypeError) and "unexpected keyword" in message:
+                rejected = next(
+                    (
+                        key
+                        for key in _OPTIONAL_LLAMA_LOAD_KEYS
+                        if key in active_kwargs and f"'{key}'" in message
+                    ),
+                    None,
+                )
+            if rejected is None:
+                if first_error is None:
+                    raise
+                raise first_error from e
+            first_error = first_error or e
+            get_module_logger("GGUFModelManager")(
+                f"Warning: Installed llama-cpp-python rejected '{rejected}'; retrying without it.",
+                LOG_LEVEL_MINIMAL,
+            )
+            del active_kwargs[rejected]
+
+
 def _advanced_backend_kwargs(value: Any, n_ctx: int, log_level: str) -> Dict[str, Any]:
     """Validate supported Simple-only Llama(...) load kwargs without adding defaults."""
     if not isinstance(value, dict):
@@ -375,6 +411,21 @@ def _advanced_backend_kwargs(value: Any, n_ctx: int, log_level: str) -> Dict[str
             )
         else:
             parsed["logits_all"] = logits_all
+
+    load_mode = value.get("load_mode")
+    if load_mode is not None:
+        if (
+            isinstance(load_mode, bool)
+            or not isinstance(load_mode, int)
+            or load_mode not in _ADVANCED_BACKEND_LOAD_MODES
+        ):
+            _simple_config_log(
+                "Warning: Ignoring invalid advanced_backend_kwargs.load_mode; "
+                "expected -1 (auto), 0 (no mmap), or 1 (mmap).",
+                log_level,
+            )
+        else:
+            parsed["load_mode"] = load_mode
 
     for key in ("n_batch", "n_ubatch"):
         raw = value.get(key)
@@ -3651,18 +3702,7 @@ class GGUFModelManager:
         else:
             print("[GGUFModelManager] Loading in text-only mode")
 
-        try:
-            llm = Llama(**llama_kwargs)
-        except TypeError as e:
-            message = str(e).lower()
-            if "verbosity" not in llama_kwargs or "unexpected keyword" not in message or "verbosity" not in message:
-                raise
-            print(
-                "[GGUFModelManager] Warning: Installed llama-cpp-python rejected "
-                "'verbosity'; retrying without it."
-            )
-            del llama_kwargs["verbosity"]
-            llm = Llama(**llama_kwargs)
+        llm = _create_llama_with_optional_keys(llama_kwargs)
 
         try:
             _attach_lora_adapters(llm, lora_adapters)

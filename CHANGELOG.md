@@ -4,6 +4,18 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Added
+  - Simple JSON `advanced_backend_kwargs.load_mode` (`-1` auto, `0` no mmap,
+    `1` mmap) sets how the model file is read into memory. `0` can keep a large
+    model from running out of memory while it loads with `n_gpu_layers: -1` on
+    an integrated GPU. The default is unchanged. See `ADVANCED_PARAMETERS.md`.
+- Changed
+  - When the installed `llama-cpp-python` rejects `verbosity` and loading
+    without it also fails, the error shown is the original one, with the second
+    error as its cause.
+
 ## [1.9.1] - 2026-12-20
 
 - Fixed

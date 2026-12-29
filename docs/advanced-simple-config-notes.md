@@ -1,7 +1,7 @@
 # Advanced Simple Config Implementation Rules
 
 - Status: Canonical
-- Last reviewed: 2026-12-14
+- Last reviewed: 2026-12-29
 - Update when: Advanced Simple config support expands, validation rules change, or new advanced parameter categories are added.
 
 This document defines maintainer-facing implementation rules and review points
@@ -70,11 +70,18 @@ Implemented behavior:
   omitted with a warning. When unset, `load_model()` keeps `verbose=False` and
   `logits_all=True` for Vision loads only. An explicit `logits_all` applies to
   Vision and text-only loads.
+- `advanced_backend_kwargs.load_mode` accepts the JSON integers `-1` (auto), `0`
+  (no mmap), and `1` (mmap); other values are omitted with a warning, not
+  clamped, because the numbers name modes. The mlock modes are left out because
+  they pin the model in RAM that other ComfyUI models need, and direct I/O
+  because it has not been tested. The sample file keeps it `null`, since its
+  `n_gpu_layers: 0` suits mmap.
 - No unsupported-keyword fallback exists for `n_batch`, `n_ubatch`, or
-  `logits_all`; they are long-standing `Llama(...)` arguments. `verbosity` is
-  JamePeng-specific, so an exact unexpected-keyword `TypeError` naming it
-  retries the load without it and logs the fallback. Other `TypeError` cases
-  are not swallowed.
+  `logits_all`; they are long-standing `Llama(...)` arguments. Some builds do
+  not have `load_mode` or `verbosity`, so an unexpected-keyword `TypeError`
+  naming one of them retries the load without that key and logs the fallback.
+  If a retry fails for another reason, the original error is raised with the
+  retry error as its cause. Other errors are not swallowed.
 - Explicit backend kwargs are recorded in each turn's history `params` as
   `advanced_backend_kwargs`.
 - `<family>.lora_adapters` is read from each model-family entry, such as
