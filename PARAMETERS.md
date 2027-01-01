@@ -413,16 +413,17 @@ to the `config` input of `LLM Session Chat (Simple)` or
   `general`; each nested object, such as `advanced_generation_kwargs` or `qwen4`,
   is a group with the same name. Click a group name to open or fold it.
   All groups start folded.
-- A setting that may be unset has a `null` / `set` switch. `null` leaves the
-  default in effect.
+- A number that may be unset has a check box. Clear it to set `null`, which
+  leaves the default in effect.
 - `lora_adapters` shows a file list and a scale slider for each adapter. Choose a
   file in `add LoRA` to add one, or `(remove)` in an adapter's list to delete
   it. The lists hold the adapter GGUF files found in `models/LLM`; refresh the
   node definitions after adding a file.
 - An orange dot marks each setting whose value differs from the loaded JSON, and
-  each group that contains one. With Nodes 2.0 off, multi-line text boxes have no
-  label and show an orange left edge instead. Setting the original value again,
-  or loading a file, clears the mark.
+  each group that contains one. Point at a marked name to see the loaded value.
+  Setting the original value again, or loading a file, clears the mark.
+- The node can be resized freely. Settings that do not fit are scrolled with the
+  mouse wheel; Ctrl+wheel zooms the canvas as usual.
 - `(unsupported)` marks a key that the Simple nodes ignore.
 - **Export JSON** saves the current settings as a new file.
 
@@ -452,7 +453,7 @@ The whole config is saved in the workflow, including system prompts, so check it
 before sharing the workflow. Reopening the workflow restores:
 
 - the connection and all values, including the ones you edited;
-- open and folded groups; groups you never clicked stay folded;
+- the node size, and open and folded groups; groups you never clicked stay folded;
 - the name of the last loaded file on the **Load JSON** button, and the orange dots
   of values edited after loading. For this, the workflow also keeps the loaded
   value of each marked setting.

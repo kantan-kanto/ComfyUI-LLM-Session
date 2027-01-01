@@ -1,8 +1,8 @@
 import { app } from "../../scripts/app.js";
 
 // Draws the settings of "LLM Session Config" from the JSON text in its
-// config_json widget. Only config_json is saved: every other widget here is
-// rebuilt from it, so adding or removing a setting cannot shift saved values.
+// config_json widget. Only config_json is saved: the settings panel is rebuilt
+// from it, so adding or removing a setting cannot shift saved values.
 
 const NODE_TYPE = "LLMSessionConfigNode";
 const CONFIG_WIDGET = "config_json";
@@ -12,11 +12,9 @@ const NULL_CHOICE = "null";
 const COLLAPSED_PROPERTY = "llm_session_collapsed";
 const FILE_PROPERTY = "llm_session_file";
 const LOADED_VALUES_PROPERTY = "llm_session_loaded_values";
-// Labels have one text color, so the field mark is an emoji that brings its own.
-const CHANGED_MARK = "🟠";
-const GROUP_CHANGED_MARK = "●";
-const CHANGED_COLOR = "#e8a33d";
-const GROUP_HEADER_MARGIN = 15;
+const STYLE_ID = "llm-session-config-style";
+const PANEL_MIN_HEIGHT = 120;
+const INITIAL_SIZE = [400, 480];
 const LORA_REMOVE = "(remove)";
 const LORA_ADD = "(select a file to add)";
 const LORA_NO_FILES = "(no more LoRA files in models/LLM)";
@@ -145,118 +143,182 @@ function recordEdit(node, groupName, key, loaded, edited) {
   };
 }
 
-function refreshLabels(node) {
-  for (const widget of node.__llmSessionWidgets) {
-    widget.__llmSessionRefreshLabel();
+// ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
+
+// Plain HTML controls in one scrolling panel, so the node can have any size.
+const PANEL_STYLE = `
+.llm-session-config {
+  box-sizing: border-box; width: 100%; height: 100%; min-height: ${PANEL_MIN_HEIGHT}px;
+  contain: size; overflow: hidden auto; scrollbar-width: thin; padding: 2px 6px 6px;
+  outline: none; color: var(--input-text, #ddd); font: 12px/1.4 sans-serif; pointer-events: auto;
+}
+.llm-session-config * { box-sizing: border-box; font: inherit; }
+.llm-session-config .group {
+  display: block; width: 100%; padding: 4px 0; border: 0; background: none;
+  color: inherit; text-align: left; cursor: pointer;
+}
+.llm-session-config .row {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center; gap: 8px; min-height: 26px; padding: 1px 0 1px 12px;
+}
+.llm-session-config .row.tall { display: block; padding-bottom: 4px; }
+.llm-session-config .name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--descrip-text, #999);
+}
+.llm-session-config .changed::after {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px;
+  border-radius: 50%; background: #e8a33d;
+}
+.llm-session-config .name.changed::after { margin: 0 6px 0 0; float: left; margin-top: 4px; }
+.llm-session-config .control { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.llm-session-config input:not([type="checkbox"], [type="range"]),
+.llm-session-config select, .llm-session-config textarea {
+  flex: 1 1 0; width: 100%; min-width: 0; padding: 2px 6px;
+  border: 1px solid var(--border-color, #4e4e4e); border-radius: 4px;
+  background: var(--comfy-input-bg, #222); color: var(--input-text, #ddd);
+}
+.llm-session-config textarea { display: block; height: 84px; resize: vertical; }
+.llm-session-config input[type="range"] { flex: 2 1 0; min-width: 0; }
+.llm-session-config input[type="checkbox"] { flex: none; margin: 0; }
+.llm-session-config .invalid { outline: 1px solid red; }
+`;
+
+function element(tag, properties = {}, ...children) {
+  const created = Object.assign(document.createElement(tag), properties);
+  created.append(...children);
+  return created;
+}
+
+// Undo and the "unsaved" mark of the workflow depend on the frontend noticing the edit.
+function noteWorkflowChange() {
+  const tracker = app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+  (tracker?.captureCanvasState ?? tracker?.checkState)?.call(tracker);
+}
+
+const isNodes2 = () => Boolean(globalThis.LiteGraph?.vueNodesMode);
+
+function createPanel(node) {
+  if (!document.getElementById(STYLE_ID)) {
+    document.head.append(element("style", { id: STYLE_ID, textContent: PANEL_STYLE }));
   }
-  node.setDirtyCanvas?.(true, true);
-}
-
-// ---------------------------------------------------------------------------
-// Widgets
-// ---------------------------------------------------------------------------
-
-function track(node, widget, label, changed = () => false) {
-  widget.__llmSessionRefreshLabel = () => {
-    const isMarked = changed();
-    const text = `${isMarked ? `${CHANGED_MARK} ` : ""}${label}${
-      widget.__llmSessionInvalid ? " (invalid JSON, not applied)" : ""
-    }`;
-    if (widget.label !== text) {
-      widget.label = text;
-      widget.triggerDraw?.();
+  const panel = element("div", { className: "llm-session-config", tabIndex: -1 });
+  panel.addEventListener("change", noteWorkflowChange);
+  // Nodes 2.0 gives the wheel to an element with this attribute only while the
+  // focus is inside it. Take the focus on hover, unless something else is in use.
+  panel.dataset.captureWheel = "true";
+  panel.addEventListener("pointerenter", () => {
+    const active = document.activeElement;
+    if (isNodes2() && (!active || active === document.body || active === app.canvas.canvas)) {
+      panel.focus({ preventScroll: true });
     }
-    // Multi-line boxes show no label in the classic node view.
-    if (widget.element) {
-      widget.element.style.borderLeft = isMarked ? `3px solid ${CHANGED_COLOR}` : "";
-      widget.element.style.outline = widget.__llmSessionInvalid ? "1px solid red" : "";
-    }
-  };
-  widget.__llmSessionRefreshLabel();
-  widget.serialize = false;
-  widget.options = widget.options ?? {};
-  widget.options.serialize = false;
-  node.__llmSessionWidgets.push(widget);
-  return widget;
-}
-
-// The frontend keeps widget state by name, so a redrawn widget with a used name
-// would show the old value. A name is therefore used for one drawing only.
-function widgetName(node, name) {
-  return `${name}#${node.__llmSessionDrawing}`;
-}
-
-function onEdit(widget, apply) {
-  const original = widget.callback;
-  widget.callback = function (...args) {
-    const result = original?.apply(this, args);
-    apply(widget.value);
-    return result;
-  };
-}
-
-function addButton(node, name, label, action) {
-  return track(node, node.addWidget("button", widgetName(node, name), null, action), label);
-}
-
-// A group name as plain left-aligned text; a button widget would center it in a box.
-function addGroupHeader(node, group, collapsed, action) {
-  const text = `${collapsed ? "▶" : "▼"} ${group.name}`;
-  const widget = node.addCustomWidget({
-    type: "llm_session_group",
-    name: widgetName(node, `${group.name}/`),
-    value: null,
-    options: {},
-    draw(ctx, _node, _width, y, height) {
-      ctx.save();
-      ctx.fillStyle = globalThis.LiteGraph?.WIDGET_TEXT_COLOR ?? "#ddd";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(text, GROUP_HEADER_MARGIN, y + height / 2);
-      if (Object.keys(changedValues(node, group.name)).length) {
-        const textWidth = ctx.measureText(text).width;
-        ctx.fillStyle = CHANGED_COLOR;
-        ctx.fillText(GROUP_CHANGED_MARK, GROUP_HEADER_MARGIN + textWidth + 8, y + height / 2);
-      }
-      ctx.restore();
-    },
-    mouse(event) {
-      if (event.type !== "pointerdown" && event.type !== "mousedown") {
-        return false;
-      }
-      action();
-      return true;
-    },
   });
-  track(node, widget, text);
-  // The mark is drawn after the name, so the label stays the same when it changes.
-  const refresh = widget.__llmSessionRefreshLabel;
-  widget.__llmSessionRefreshLabel = () => {
-    refresh();
-    widget.triggerDraw?.();
-  };
-  return widget;
+  panel.addEventListener("pointerleave", () => {
+    if (document.activeElement === panel) {
+      panel.blur();
+    }
+  });
+  // In the classic node view the panel gets every wheel event; Ctrl+wheel zooms.
+  panel.addEventListener("wheel", (event) => {
+    if (event.ctrlKey && !isNodes2()) {
+      event.preventDefault();
+      app.canvas.processMouseWheel(event);
+    }
+  }, { passive: false });
+  panel.addEventListener("pointerdown", (event) => {
+    if (event.button === 0) {
+      event.stopPropagation();
+    }
+  });
+  panel.addEventListener("dragover", (event) => {
+    if (hasDraggedFile(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  panel.addEventListener("drop", (event) => {
+    if (node.onDragDrop(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  return panel;
 }
 
-function comfyWidget(node, type, name, options, value) {
-  const { widget } = app.widgets[type](node, name, [type, options], app);
-  widget.value = value;
-  return widget;
+// ---------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------
+
+function addRow(view, label, controls, { tall = false, changed = () => false, loaded } = {}) {
+  const name = element("div", { className: "name", textContent: label });
+  const control = element("div", { className: "control" }, ...controls);
+  view.panel.append(element("div", { className: tall ? "row tall" : "row" }, name, control));
+  view.marks.push(() => {
+    const isMarked = changed();
+    name.classList.toggle("changed", isMarked);
+    name.title = isMarked && loaded !== undefined
+      ? `${label}\nLoaded value: ${JSON.stringify(loaded).slice(0, 300)}`
+      : label;
+  });
 }
 
-function addNumberWidget(node, name, field, value) {
+function numberControls(field, value, apply) {
   const isInt = field.type === "int";
-  const options = { default: value, step: field.step ?? (isInt ? 1 : 0.01) };
   // A loaded value outside the editing range widens it instead of being changed.
-  options.min = Math.min(field.min ?? -Number.MAX_SAFE_INTEGER, value);
-  options.max = Math.max(field.max ?? Number.MAX_SAFE_INTEGER, value);
-  if (field.slider) {
-    options.display = "slider";
-  }
-  return comfyWidget(node, isInt ? "INT" : "FLOAT", name, options, value);
+  const min = Math.min(field.min ?? -Number.MAX_SAFE_INTEGER, value);
+  const max = Math.max(field.max ?? Number.MAX_SAFE_INTEGER, value);
+  const step = field.step ?? (isInt ? 1 : 0.01);
+  let current = value;
+  const box = element("input", { type: "number", min, max, step, value });
+  const range = field.slider ? element("input", { type: "range", min, max, step }) : null;
+  const show = (source) => {
+    for (const input of [box, range]) {
+      if (input && input !== source) {
+        input.value = current;
+      }
+    }
+  };
+  const edit = (source) => {
+    const typed = source.value === "" ? NaN : Number(source.value);
+    if (!Number.isFinite(typed) || typed < min || typed > max || (isInt && !Number.isInteger(typed))) {
+      return;
+    }
+    current = typed;
+    show(source);
+    apply(current);
+  };
+  box.addEventListener("input", () => edit(box));
+  // Typing may pass through unusable text; leaving the box settles on a usable value.
+  box.addEventListener("change", () => {
+    const typed = box.value === "" ? NaN : Number(box.value);
+    if (Number.isFinite(typed)) {
+      const settled = Math.min(max, Math.max(min, isInt ? Math.round(typed) : typed));
+      if (settled !== current) {
+        current = settled;
+        apply(current);
+      }
+    }
+    show(null);
+  });
+  range?.addEventListener("input", () => edit(range));
+  show(null);
+  return range ? [range, box] : [box];
 }
 
-function addChoiceWidget(node, name, field, value, apply) {
+function selectControl(labels, selected, onSelect) {
+  const select = element(
+    "select",
+    {},
+    ...labels.map((label) => element("option", { value: label, textContent: label })),
+  );
+  select.value = selected;
+  select.addEventListener("change", () => onSelect(select.value));
+  return select;
+}
+
+function choiceControl(field, value, apply) {
   const values = field.choices.map((choice) => [String(choice), choice]);
   if (field.nullable) {
     values.unshift([NULL_CHOICE, null]);
@@ -264,207 +326,213 @@ function addChoiceWidget(node, name, field, value, apply) {
   if (!values.some(([, choice]) => choice === value)) {
     values.push([JSON.stringify(value), value]);
   }
-  const selected = values.find(([, choice]) => choice === value)[0];
   const byLabel = new Map(values);
-  const widget = node.addWidget("combo", name, selected, null, {
-    values: [...byLabel.keys()],
-  });
-  onEdit(widget, (label) => apply(byLabel.get(label)));
-  return widget;
+  const selected = values.find(([, choice]) => choice === value)[0];
+  return selectControl([...byLabel.keys()], selected, (label) => apply(byLabel.get(label)));
 }
 
-function addJsonWidget(node, name, field, value, apply) {
-  const multiline = Boolean(field.multiline);
-  const text = JSON.stringify(value, null, multiline ? 2 : 0);
-  const widget = comfyWidget(node, "STRING", name, { default: text, multiline }, text);
-  onEdit(widget, (edited) => {
+function textControl(multiline, value, onInput) {
+  const box = element(multiline ? "textarea" : "input", { value, spellcheck: false });
+  box.addEventListener("input", () => onInput(box.value, box));
+  return box;
+}
+
+function jsonControl(multiline, value, apply) {
+  return textControl(multiline, JSON.stringify(value, null, multiline ? 2 : 0), (text, box) => {
     let parsed;
     let valid = true;
     try {
-      parsed = JSON.parse(edited);
+      parsed = JSON.parse(text);
     } catch {
-      // Expected while typing; the label and outline below show it.
+      // Expected while typing; the red outline and the tooltip show it.
       valid = false;
     }
-    widget.__llmSessionInvalid = !valid;
+    box.classList.toggle("invalid", !valid);
+    box.title = valid ? "" : "Invalid JSON, not applied";
     if (valid) {
       apply(parsed);
     }
-    refreshLabels(node);
   });
-  return widget;
 }
 
 // Each adapter is a file list and a scale slider; the last list adds an adapter.
-function addLoraWidgets(node, name, field, value, loaded, apply) {
+function addLoraRows(view, field, value, loaded, apply) {
   const entries = value ?? [];
   const pathKey = (path) => path.trim().replaceAll("\\", "/").toLowerCase();
   const used = new Set(entries.map((entry) => pathKey(entry.path)));
-  const unused = node.__llmSessionSchema.lora_files.filter((file) => !used.has(pathKey(file)));
+  const unused = view.schema.lora_files.filter((file) => !used.has(pathKey(file)));
   const loadedEntries = Array.isArray(loaded) ? loaded.filter(isLoraEntry) : [];
   const loadedEntry = (entry) =>
     loadedEntries.find((other) => pathKey(other.path) === pathKey(entry.path));
   const scaleOf = (entry) => entry.scale ?? field.default;
   const redraw = (edited) => {
     apply(edited);
-    setTimeout(() => render(node), 0);
+    render(view.node);
   };
 
   entries.forEach((entry, index) => {
-    const number = index + 1;
-    const combo = node.addWidget(
-      "combo",
-      widgetName(node, `${name}/${number}/path`),
-      entry.path,
-      null,
-      { values: [entry.path, ...unused, LORA_REMOVE] },
+    const files = selectControl([entry.path, ...unused, LORA_REMOVE], entry.path, (path) =>
+      redraw(
+        path === LORA_REMOVE
+          ? entries.filter((other) => other !== entry)
+          : entries.map((other) => (other === entry ? { ...entry, path } : other)),
+      ),
     );
-    onEdit(combo, (path) => {
-      if (path === LORA_REMOVE) {
-        redraw(entries.filter((other) => other !== entry));
-      } else if (path !== entry.path) {
-        redraw(entries.map((other) => (other === entry ? { ...entry, path } : other)));
-      }
-    });
-    track(node, combo, `LoRA ${number}`, () => !loadedEntry(entry));
+    addRow(view, `LoRA ${index + 1}`, [files], { changed: () => !loadedEntry(entry) });
 
-    const scale = addNumberWidget(
-      node,
-      widgetName(node, `${name}/${number}/scale`),
-      { ...field, type: "float", slider: true },
-      scaleOf(entry),
-    );
-    onEdit(scale, (edited) => {
+    const scale = numberControls({ ...field, type: "float", slider: true }, scaleOf(entry), (edited) => {
       entry.scale = edited;
       apply(entries);
     });
-    track(node, scale, `LoRA ${number} scale`, () => {
-      const before = loadedEntry(entry);
-      return !before || scaleOf(before) !== scaleOf(entry);
+    addRow(view, `LoRA ${index + 1} scale`, scale, {
+      changed: () => {
+        const before = loadedEntry(entry);
+        return !before || scaleOf(before) !== scaleOf(entry);
+      },
     });
   });
 
   if (entries.length < field.max_items) {
     const hint = unused.length ? LORA_ADD : LORA_NO_FILES;
-    const add = node.addWidget("combo", widgetName(node, `${name}/add`), hint, null, {
-      values: [hint, ...unused],
-    });
-    onEdit(add, (path) => {
+    const add = selectControl([hint, ...unused], hint, (path) => {
       if (path !== hint) {
         redraw([...entries, { path, scale: field.default }]);
       }
     });
-    track(node, add, "add LoRA");
+    addRow(view, "add LoRA", [add]);
   }
 }
 
-function addField(node, group, key, save) {
+function addField(view, group, key) {
+  const { node } = view;
   const value = group.values[key];
   const known = own(group.fields, key);
   const label = known ? key : `${key} (unsupported)`;
-  const name = widgetName(node, `${group.name}/${key}`);
   let field = known ?? guessedField(value);
   // Copied because LoRA entries are edited in place.
   const loaded = structuredClone(
     isChanged(node, group.name, key) ? changedValues(node, group.name)[key] : value,
   );
-  const changed = () => isChanged(node, group.name, key);
+  const options = { changed: () => isChanged(node, group.name, key), loaded };
   const apply = (edited) => {
     group.values[key] = edited;
     recordEdit(node, group.name, key, loaded, edited);
-    save();
-    refreshLabels(node);
+    view.save();
+    refreshMarks(view);
   };
 
   const isNumber = field.type === "int" || field.type === "float";
   if (isNumber && (field.nullable || value === null)) {
-    const toggle = comfyWidget(
-      node,
-      "BOOLEAN",
-      widgetName(node, `${group.name}/${key}/set`),
-      { label_on: "set", label_off: "null" },
-      value !== null,
-    );
-    onEdit(toggle, (isSet) => {
-      apply(isSet ? Math.max(field.min, 0) : null);
-      // Wait until the widget that was clicked has finished its own event.
-      setTimeout(() => render(node), 0);
+    const isSet = element("input", {
+      type: "checkbox",
+      checked: value !== null,
+      title: "Off: null, the default applies",
     });
-    track(node, toggle, label, changed);
-    if (value === null) {
-      return;
-    }
+    isSet.addEventListener("change", () => {
+      apply(isSet.checked ? Math.max(field.min, 0) : null);
+      render(node);
+    });
+    const controls = value === null
+      ? [element("input", { value: NULL_CHOICE, disabled: true })]
+      : fieldFitsValue(field, value)
+        ? numberControls(field, value, apply)
+        : [jsonControl(false, value, apply)];
+    addRow(view, label, [isSet, ...controls], options);
+    return;
   }
 
   if (!fieldFitsValue(field, value)) {
     field = { type: "json", multiline: field.type === "loras" };
   }
-  if (field.type === "loras") {
-    addLoraWidgets(node, `${group.name}/${key}`, field, value, loaded, apply);
-    return;
-  }
-  let widget;
+  const tall = Boolean(field.multiline);
   switch (field.type) {
     case "int":
     case "float":
-      widget = addNumberWidget(node, name, field, value);
-      onEdit(widget, apply);
+      addRow(view, label, numberControls(field, value, apply), options);
       break;
-    case "bool":
-      widget = comfyWidget(node, "BOOLEAN", name, {}, value);
-      onEdit(widget, apply);
+    case "bool": {
+      const box = element("input", { type: "checkbox", checked: value });
+      box.addEventListener("change", () => apply(box.checked));
+      addRow(view, label, [box], options);
       break;
+    }
     case "choice":
-      widget = addChoiceWidget(node, name, field, value, apply);
+      addRow(view, label, [choiceControl(field, value, apply)], options);
       break;
     case "text":
-      widget = comfyWidget(
-        node,
-        "STRING",
-        name,
-        { default: value, multiline: Boolean(field.multiline), placeholder: label },
-        value,
-      );
-      onEdit(widget, apply);
+      addRow(view, label, [textControl(tall, value, apply)], { ...options, tall });
+      break;
+    case "loras":
+      addLoraRows(view, field, value, loaded, apply);
       break;
     default:
-      widget = addJsonWidget(node, name, field, value, apply);
+      addRow(view, label, [jsonControl(tall, value, apply)], { ...options, tall });
   }
-  track(node, widget, label, changed);
+}
+
+function addGroup(view, group) {
+  const { node } = view;
+  const collapsed = own(node.properties?.[COLLAPSED_PROPERTY], group.name) ?? true;
+  const name = element("span", { textContent: `${collapsed ? "▶" : "▼"} ${group.name}` });
+  const header = element("button", { type: "button", className: "group" }, name);
+  header.addEventListener("click", () => {
+    node.properties[COLLAPSED_PROPERTY] = {
+      ...node.properties[COLLAPSED_PROPERTY],
+      [group.name]: !collapsed,
+    };
+    render(node);
+    noteWorkflowChange();
+  });
+  view.panel.append(header);
+  view.marks.push(() =>
+    name.classList.toggle("changed", Object.keys(changedValues(node, group.name)).length > 0),
+  );
+  if (!collapsed) {
+    for (const key of group.keys) {
+      addField(view, group, key);
+    }
+  }
+}
+
+function refreshMarks(view) {
+  for (const mark of view.marks) {
+    mark();
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Node
 // ---------------------------------------------------------------------------
 
-function isCollapsed(node, group) {
-  const saved = own(node.properties?.[COLLAPSED_PROPERTY], group.name);
-  return saved ?? true;
+function setHidden(widget, hidden) {
+  widget.hidden = hidden;
+  widget.options = widget.options ?? {};
+  widget.options.hidden = hidden;
 }
 
-function removeDrawnWidgets(node) {
-  for (const widget of node.__llmSessionWidgets ?? []) {
-    if (!node.widgets.includes(widget)) {
-      continue;
-    }
-    if (typeof node.removeWidget === "function") {
-      node.removeWidget(widget);
-    } else {
-      widget.onRemove?.();
-      node.widgets.splice(node.widgets.indexOf(widget), 1);
-    }
-  }
-  node.__llmSessionWidgets = [];
+function addWidgets(node) {
+  const addButton = (name, label, action) => {
+    const button = node.addWidget("button", name, null, action, { serialize: false });
+    button.label = label;
+    button.serialize = false;
+    return button;
+  };
+  node.__llmSessionLoadButton = addButton("load_json", "Load JSON", () => chooseFile(node));
+  addButton("export_json", "Export JSON", () => exportFile(node));
+  const panel = node.addDOMWidget("settings", "llm_session_settings", createPanel(node), {
+    serialize: false,
+    getMinHeight: () => PANEL_MIN_HEIGHT,
+  });
+  panel.serialize = false;
+  node.__llmSessionPanel = panel;
 }
 
-function render(node, { keepHeight = false } = {}) {
+function render(node) {
   const source = configWidget(node);
-  if (!source) {
+  const panelWidget = node.__llmSessionPanel;
+  if (!source || !panelWidget) {
     return;
   }
-  removeDrawnWidgets(node);
-  node.__llmSessionDrawing = (node.__llmSessionDrawing ?? 0) + 1;
-
   let config = null;
   try {
     config = parseConfig(source.value);
@@ -472,41 +540,27 @@ function render(node, { keepHeight = false } = {}) {
     console.warn("[ComfyUI-LLM-Session] config_json is not a JSON object.", error);
   }
   // Without a readable config, show the raw text so that it can be repaired.
-  source.hidden = config !== null;
-  source.options.hidden = config !== null;
+  setHidden(source, config !== null);
+  setHidden(panelWidget, config === null);
 
   const fileName = node.properties?.[FILE_PROPERTY];
-  addButton(node, "load_json", fileName ? `Load JSON (${fileName})` : "Load JSON", () =>
-    chooseFile(node),
-  );
-  addButton(node, "export_json", "Export JSON", () => exportFile(node));
+  node.__llmSessionLoadButton.label = fileName ? `Load JSON (${fileName})` : "Load JSON";
 
+  const panel = panelWidget.element;
+  const scrollTop = panel.scrollTop;
+  panel.replaceChildren();
   if (config) {
+    const schema = node.__llmSessionSchema;
     const save = () => {
       source.value = JSON.stringify(config, null, 2);
     };
-    for (const group of configGroups(config, node.__llmSessionSchema)) {
-      const collapsed = isCollapsed(node, group);
-      addGroupHeader(node, group, collapsed, () => {
-        node.properties[COLLAPSED_PROPERTY] = {
-          ...node.properties[COLLAPSED_PROPERTY],
-          [group.name]: !collapsed,
-        };
-        setTimeout(() => render(node), 0);
-      });
-      if (!collapsed) {
-        for (const key of group.keys) {
-          addField(node, group, key, save);
-        }
-      }
+    const view = { node, panel, schema, save, marks: [] };
+    for (const group of configGroups(config, schema)) {
+      addGroup(view, group);
     }
+    refreshMarks(view);
+    panel.scrollTop = scrollTop;
   }
-
-  const [minWidth, minHeight] = node.computeSize();
-  node.setSize([
-    Math.max(node.size[0], minWidth),
-    keepHeight ? Math.max(node.size[1], minHeight) : minHeight,
-  ]);
   node.setDirtyCanvas?.(true, true);
 }
 
@@ -546,6 +600,10 @@ function exportFile(node) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function hasDraggedFile(event) {
+  return [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file");
+}
+
 function droppedJson(event) {
   return [...(event.dataTransfer?.files ?? [])].find((file) =>
     file.name.toLowerCase().endsWith(".json"),
@@ -571,20 +629,20 @@ app.registerExtension({
     const originalOnNodeCreated = prototype.onNodeCreated;
     prototype.onNodeCreated = function (...args) {
       const result = originalOnNodeCreated?.apply(this, args);
+      addWidgets(this);
       render(this);
+      this.setSize([...INITIAL_SIZE]);
       return result;
     };
 
     const originalConfigure = prototype.configure;
     prototype.configure = function (...args) {
       const result = originalConfigure?.apply(this, args);
-      render(this, { keepHeight: true });
+      render(this);
       return result;
     };
 
-    prototype.onDragOver = function (event) {
-      return [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file");
-    };
+    prototype.onDragOver = hasDraggedFile;
     prototype.onDragDrop = function (event) {
       const file = droppedJson(event);
       if (!file) {
@@ -604,7 +662,7 @@ app.registerExtension({
     configNodePrototype.__llmSessionSchema = schema;
     for (const node of app.graph?.nodes ?? []) {
       if (node.comfyClass === NODE_TYPE) {
-        render(node, { keepHeight: true });
+        render(node);
       }
     }
   },

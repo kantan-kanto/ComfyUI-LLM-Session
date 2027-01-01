@@ -14,7 +14,8 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
   - New node `LLM Session Config` loads a Simple JSON config and shows
     its settings as sliders, lists, switches and text boxes, grouped as in the
     JSON, so they can be changed without a text editor. Groups start folded;
-    click a group name to open it. Connect the node to the new
+    click a group name to open it. The node can be resized freely; settings that
+    do not fit are scrolled. Connect the node to the new
     `config` input of either Simple node; `config_path` is then not read.
     Values changed since the JSON was loaded are marked with an orange
     dot.

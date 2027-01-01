@@ -131,8 +131,9 @@ When `LLM Session Config` or `web/llm_session_simple_config.js` changed,
 with Nodes 2.0 off and on:
 
 - [ ] Load JSON and dropping a file both show the values in the file.
-- [ ] Edited values, folded groups and `null` / `set` switches survive saving and
-  reloading the workflow.
+- [ ] Edited values, `null` check boxes, folded groups and the node size survive
+  saving and reloading the workflow.
+- [ ] The node can be made small, and the mouse wheel scrolls its settings.
 - [ ] A connected Simple node runs with the edited values.
 
 Result:
