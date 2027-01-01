@@ -149,6 +149,8 @@ _SUMMARY_HELPER_DEFAULTS: Dict[str, Any] = dict(SUMMARY_HELPER_DEFAULTS)
 _SIMPLE_WRAPPER_DEFAULTS: Dict[str, Any] = dict(SIMPLE_WRAPPER_DEFAULTS)
 
 _ADVANCED_SECTION_FIELDS = _core_simple_config_schema.ADVANCED_SECTION_FIELDS
+# Socket type between LLM Session Config (Simple) and the Simple nodes.
+_SIMPLE_CONFIG_TYPE = "LLM_SESSION_CONFIG"
 _SIMPLE_ALLOWED_KEYS = set(_core_simple_config_schema.GENERAL_FIELDS)
 _ADVANCED_GENERATION_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_generation_kwargs"])
 _ADVANCED_SUMMARY_GENERATION_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_summary_generation_kwargs"])
@@ -855,13 +857,46 @@ def _simple_defaults_from_config(config_obj: Optional[Dict[str, Any]], source: s
 
 def _load_simple_defaults_bundle(
     config_path: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
 ) -> tuple[Dict[str, Any], Optional[Dict[str, Dict[str, Any]]], Optional[Dict[str, Dict[str, Any]]]]:
-    defaults = _load_simple_defaults(config_path=config_path)
+    """Load Simple defaults; a connected ``config`` object replaces the ``config_path`` file."""
+    if config is None:
+        defaults = _load_simple_defaults(config_path=config_path)
+    else:
+        defaults = _simple_defaults_from_config(config, "the connected config")
     return (
         defaults,
         defaults.get("chat_handler_overrides"),
         defaults.get("text_chat_builder_overrides"),
     )
+
+
+def _parse_simple_config_json(config_json: str) -> Dict[str, Any]:
+    """Parse the JSON text held by the config node, raising a readable error when it is unusable."""
+    try:
+        config = json.loads((config_json or "").lstrip("\ufeff"))
+    except ValueError as e:
+        raise ValueError(f"LLM Session Config (Simple): config_json is not valid JSON: {e}") from e
+    if not isinstance(config, dict):
+        raise ValueError("LLM Session Config (Simple): config_json must be a JSON object.")
+    return config
+
+
+def _simple_config_ui_schema() -> Dict[str, Any]:
+    """Describe the Simple config keys for web/llm_session_simple_config.js."""
+    schema = _core_simple_config_schema
+    return {
+        "general": schema.GENERAL_FIELDS,
+        "sections": {**schema.ADVANCED_SECTION_FIELDS, **schema.FAMILY_FIELDS},
+        "common_family": schema.COMMON_FAMILY_FIELDS,
+        "families": sorted(set(normalized_chat_format_map.values())),
+    }
+
+
+def _simple_config_node_default() -> str:
+    """Return config/simple_defaults.json as text, so a new config node starts from it."""
+    config = _read_simple_config_file(_simple_config_path())
+    return json.dumps(config or {"schema_version": 1}, ensure_ascii=False, indent=2)
 
 
 def _resolve_simple_system_prompts(
@@ -4359,6 +4394,13 @@ def _session_chat_v3_inputs(legacy_input_types: Dict[str, Dict[str, tuple]]) -> 
     return inputs
 
 
+def _ui_simple_config_input() -> tuple:
+    return (
+        _SIMPLE_CONFIG_TYPE,
+        {"tooltip": "Optional settings from LLM Session Config (Simple). When connected, config_path is not read."},
+    )
+
+
 def _input_types_session_chat_simple() -> dict:
     available_models, mmproj_options = _get_available_models_and_mmprojs()
     return {
@@ -4372,6 +4414,7 @@ def _input_types_session_chat_simple() -> dict:
         "optional": {
             "media": ("*", {"tooltip": "Optional IMAGE tensor/batch or AUDIO input for this turn only (never saved to history)"}),
             "config_path": ("STRING", {"default": "", "tooltip": "Optional override path to simple_defaults.json (advanced)."}),
+            "config": _ui_simple_config_input(),
         },
     }
 
@@ -4431,6 +4474,7 @@ def _input_types_dialogue_cycle_simple() -> dict:
                 "default": False,
                 "tooltip": "If true, overwrite existing session history with a fresh session. Session disk cache is kept."
             }),
+            "config": _ui_simple_config_input(),
         }
     }
 
@@ -5999,10 +6043,12 @@ class LLMSessionChatSimpleNode:
         config_path: str = _SIMPLE_WRAPPER_DEFAULTS["config_path"],
         stream_to_console: bool = _SIMPLE_WRAPPER_DEFAULTS["stream_to_console"],
         image=None,
+        config: Optional[Dict[str, Any]] = None,
     ) -> tuple:
         media = _resolve_session_chat_media(media=media, image=image)
         defaults, chat_handler_overrides, text_chat_builder_overrides = _load_simple_defaults_bundle(
-            config_path=config_path
+            config_path=config_path,
+            config=config,
         )
         chat_kwargs = _build_session_chat_simple_chat_kwargs(
             defaults=defaults,
@@ -6062,6 +6108,7 @@ class LLMDialogueCycleSimpleNode:
         config_path: str = _SIMPLE_WRAPPER_DEFAULTS["config_path"],
         force_text_only: bool = _SIMPLE_WRAPPER_DEFAULTS["force_text_only"],
         reset_session: bool = _SIMPLE_WRAPPER_DEFAULTS["reset_session"],
+        config: Optional[Dict[str, Any]] = None,
     ) -> tuple:
         # Resolve models list placeholder
         if _is_no_models_placeholder(modelA) or _is_no_models_placeholder(modelB):
@@ -6069,7 +6116,8 @@ class LLMDialogueCycleSimpleNode:
 
         # Load defaults from config (or fallback)
         defaults, chat_handler_overrides, text_chat_builder_overrides = _load_simple_defaults_bundle(
-            config_path or ""
+            config_path or "",
+            config=config,
         )
 
         # System prompts (shared + optional overrides)
@@ -6101,6 +6149,41 @@ class LLMDialogueCycleSimpleNode:
             system_prompt_B=system_prompt_B,
             **chat_kwargs,
         )
+
+
+class LLMSessionSimpleConfigNode:
+    """Hold a Simple JSON config and edit it in the node.
+
+    The whole config is one JSON string, so saved workflows do not depend on the
+    number or order of settings. web/llm_session_simple_config.js draws the widgets.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "config_json": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": _simple_config_node_default(),
+                        "dynamicPrompts": False,
+                        "socketless": True,
+                        "tooltip": "Simple config as JSON text.",
+                        "llm_session_schema": _simple_config_ui_schema(),
+                    },
+                ),
+            },
+        }
+
+    RETURN_TYPES = (_SIMPLE_CONFIG_TYPE,)
+    RETURN_NAMES = ("config",)
+    FUNCTION = "build_config"
+    CATEGORY = _LLM_SESSION_CATEGORY
+    DESCRIPTION = "Load a Simple JSON config, edit its settings in the node, and pass them to a Simple node."
+
+    def build_config(self, config_json: str) -> tuple:
+        return (_parse_simple_config_json(config_json),)
 
 
 class UnloadLLMModelNode:
@@ -6238,6 +6321,7 @@ NODE_CLASS_MAPPINGS = {
     "LLMDialogueCycleSimpleNode": LLMDialogueCycleSimpleNode,
     "LLMSessionChatNode": LLMSessionChatV3Adapter or LLMSessionChatNode,
     "LLMDialogueCycleNode": LLMDialogueCycleNode,
+    "LLMSessionSimpleConfigNode": LLMSessionSimpleConfigNode,
     "UnloadLLMModelNode": UnloadLLMModelNode,
 }
 
@@ -6246,6 +6330,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "LLMDialogueCycleSimpleNode": "LLM Dialogue Cycle (Simple)",
     "LLMSessionChatNode": "LLM Session Chat",
     "LLMDialogueCycleNode": "LLM Dialogue Cycle",
+    "LLMSessionSimpleConfigNode": "LLM Session Config (Simple)",
     "UnloadLLMModelNode": "Unload LLM Model",
 }
 

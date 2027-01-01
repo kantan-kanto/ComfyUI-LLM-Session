@@ -113,7 +113,8 @@ External runtime dependencies:
 - `core/defaults.py`: centralized behavior-preserving defaults for node config,
   UI defaults, and option labels.
 - `core/simple_config_schema.py`: types, ranges and choices of the Simple JSON
-  config keys. Its tables are the allowlist the config loader uses.
+  config keys. Its tables are the allowlist the config loader uses, and
+  `LLM Session Config (Simple)` sends them to the frontend to draw its controls.
 - `core/turn_types.py`: shared dataclass result types.
 - `core/continue_rewrite.py`: language-aware rewrite of `continue` prompts.
 - `core/context_window.py`: how many past turns a prompt holds, shared by
@@ -167,7 +168,8 @@ Full-node UI inputs, Simple-node defaults, and explicit per-model overrides in
 When these layers overlap, the intended precedence is:
 
 1. Explicit per-model config overrides, such as `gemma4.enable_thinking` in
-   `config/simple_defaults.json`
+   `config/simple_defaults.json`, in the `config_path` file, or in a connected
+   `config` input, which replaces both files
 2. Explicit Full-node UI input values
 3. Simple built-in defaults / Full UI defaults
 4. Model-family fallback maps such as `CHAT_HANDLER_KWARGS_MAP`,

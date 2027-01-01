@@ -402,6 +402,31 @@ editing `config/simple_defaults.json`.
 
 If the config is missing or invalid, built-in safe defaults are used.
 
+### LLM Session Config (Simple)
+This node edits a Simple JSON config inside ComfyUI. Connect its `config` output
+to the `config` input of `LLM Session Chat (Simple)` or
+`LLM Dialogue Cycle (Simple)`.
+
+- **Load JSON** opens a file, and dropping a `.json` file on the node does the
+  same. A new node starts from `config/simple_defaults.json`.
+- Only the settings in the loaded JSON are shown. Top-level settings are under
+  `general`; each nested object, such as `advanced_generation_kwargs` or `qwen4`,
+  is a group with the same name. Click a group name to fold it. Model-family
+  groups start folded.
+- A setting that may be unset has a `null` / `set` switch. `null` leaves the
+  default in effect.
+- `(unsupported)` marks a key that the Simple nodes ignore.
+- **Export JSON** saves the current settings as a new file.
+
+While `config` is connected, the Simple node uses only these settings and the
+built-in defaults; it does not read `config_path` or
+`config/simple_defaults.json`. Inputs on the Simple node itself, such as
+`reset_session` on Dialogue Cycle, keep their usual priority.
+
+The settings are saved in the workflow, including system prompts. Later changes
+to the original file are not picked up until you load it again, and editing the
+node never changes the file.
+
 ---
 
 ### force_text_only (Dialogue Cycle Simple)

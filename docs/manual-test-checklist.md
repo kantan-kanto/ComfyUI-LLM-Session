@@ -1,7 +1,7 @@
 # Manual ComfyUI Test Checklist
 
 - Status: Canonical
-- Last reviewed: 2026-12-14
+- Last reviewed: 2027-01-01
 - Update when: Manual ComfyUI validation scope, triage, or checklist steps change.
 - Use when: A change may affect ComfyUI UI wiring, real graph execution, model
   loading, backend behavior, or user-visible runtime behavior.
@@ -126,6 +126,14 @@ Required checks:
 - [ ] Default values look correct.
 - [ ] Return sockets appear as expected.
 - [ ] Existing workflows can still load when compatibility should be preserved.
+
+When `LLM Session Config (Simple)` or `web/llm_session_simple_config.js` changed,
+with Nodes 2.0 off and on:
+
+- [ ] Load JSON and dropping a file both show the values in the file.
+- [ ] Edited values, folded groups and `null` / `set` switches survive saving and
+  reloading the workflow.
+- [ ] A connected Simple node runs with the edited values.
 
 Result:
 

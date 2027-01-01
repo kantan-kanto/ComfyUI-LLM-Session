@@ -62,6 +62,11 @@ IMAGE バッチを含む数え方と例は
 LLM Dialogue Cycle からパラメータ設定の UI 項目を減らした簡易ノードです。
 UI は少なく保ちつつ、JSON 設定ファイルでは標準ノードにない advanced parameters も指定できます。
 
+### LLM Session Config (Simple)
+Simple ノード用の JSON 設定ファイルを読み込み、設定項目を編集できる形で表示するノードです。
+出力を Simple ノードの `config` 入力につなぐと、ComfyUI から離れずに設定を変更できます。
+詳細は [PARAMETERS.md](PARAMETERS.md#llm-session-config-simple) を参照してください。
+
 ### Unload LLM Model
 読み込み済みの LLM を手動で VRAM から解放するための出力ノードです。
 
@@ -118,6 +123,7 @@ Simple ノードのデフォルト値は `config/simple_defaults.json` で定義
 
 - **history_dir**：同じディレクトリを使う限り、会話が継続されます
 - **config_path**：`config/simple_defaults.json` を直接編集せずに Simple ノードのデフォルト値を上書きできます
+- **config**：`LLM Session Config (Simple)` からの接続です（任意）。接続中は `config_path` を読み込みません
 - **force_text_only**（Dialogue Cycle Simple）：mmproj の自動検出を無効化します。
   現在のテキストのみの Dialogue では `True` を使います
 

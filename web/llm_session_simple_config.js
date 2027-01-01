@@ -1,0 +1,418 @@
+import { app } from "../../scripts/app.js";
+
+// Draws the settings of "LLM Session Config (Simple)" from the JSON text in its
+// config_json widget. Only config_json is saved: every other widget here is
+// rebuilt from it, so adding or removing a setting cannot shift saved values.
+
+const NODE_TYPE = "LLMSessionSimpleConfigNode";
+const CONFIG_WIDGET = "config_json";
+const GENERAL = "general";
+const HIDDEN_GENERAL_KEYS = new Set(["schema_version"]);
+const NULL_CHOICE = "null";
+const COLLAPSED_PROPERTY = "llm_session_collapsed";
+const FILE_PROPERTY = "llm_session_file";
+const DEFAULT_FILE_NAME = "simple_config.json";
+
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const own = (object, key) =>
+  object && Object.hasOwn(object, key) ? object[key] : undefined;
+
+function parseConfig(text) {
+  const config = JSON.parse(text.replace(/^\ufeff/, ""));
+  if (!isObject(config)) {
+    throw new Error("The file must contain a JSON object.");
+  }
+  return config;
+}
+
+function showError(summary, error) {
+  const detail = error?.message ?? String(error);
+  console.error(`[ComfyUI-LLM-Session] ${summary}`, error);
+  const toast = app.extensionManager?.toast;
+  if (toast?.add) {
+    toast.add({ severity: "error", summary, detail, life: 8000 });
+  } else {
+    alert(`${summary}\n${detail}`);
+  }
+}
+
+function configWidget(node) {
+  return node.widgets?.find((widget) => widget.name === CONFIG_WIDGET);
+}
+
+// ---------------------------------------------------------------------------
+// Groups and fields
+// ---------------------------------------------------------------------------
+
+// The JSON structure decides the groups: top-level values are "general" and
+// every other group is a top-level object shown under its own key.
+function configGroups(config, schema) {
+  const general = { name: GENERAL, values: config, keys: [], fields: schema.general };
+  const groups = [general];
+  for (const [key, value] of Object.entries(config)) {
+    if (HIDDEN_GENERAL_KEYS.has(key)) {
+      continue;
+    }
+    if (!isObject(value) || own(schema.general, key)) {
+      general.keys.push(key);
+      continue;
+    }
+    const isFamily = schema.families.includes(key);
+    groups.push({
+      name: key,
+      values: value,
+      keys: Object.keys(value),
+      fields: { ...own(schema.sections, key), ...(isFamily ? schema.common_family : {}) },
+      isFamily,
+    });
+  }
+  return groups;
+}
+
+function guessedField(value) {
+  if (typeof value === "boolean") {
+    return { type: "bool" };
+  }
+  if (typeof value === "number") {
+    return { type: Number.isInteger(value) ? "int" : "float" };
+  }
+  if (typeof value === "string") {
+    return { type: "text", multiline: value.includes("\n") };
+  }
+  return { type: "json" };
+}
+
+// A value of another type than the table expects is still shown, as JSON text.
+function fieldFitsValue(field, value) {
+  switch (field.type) {
+    case "int":
+      return Number.isInteger(value);
+    case "float":
+      return typeof value === "number";
+    case "bool":
+      return typeof value === "boolean";
+    case "text":
+      return typeof value === "string";
+    default:
+      return true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Widgets
+// ---------------------------------------------------------------------------
+
+function track(node, widget, label) {
+  widget.label = label;
+  widget.serialize = false;
+  widget.options = widget.options ?? {};
+  widget.options.serialize = false;
+  node.__llmSessionWidgets.push(widget);
+  return widget;
+}
+
+// The frontend keeps widget state by name, so a redrawn widget with a used name
+// would show the old value. A name is therefore used for one drawing only.
+function widgetName(node, name) {
+  return `${name}#${node.__llmSessionDrawing}`;
+}
+
+function onEdit(widget, apply) {
+  const original = widget.callback;
+  widget.callback = function (...args) {
+    const result = original?.apply(this, args);
+    apply(widget.value);
+    return result;
+  };
+}
+
+function addButton(node, name, label, action) {
+  return track(node, node.addWidget("button", widgetName(node, name), null, action), label);
+}
+
+function comfyWidget(node, type, name, options, value) {
+  const { widget } = app.widgets[type](node, name, [type, options], app);
+  widget.value = value;
+  return widget;
+}
+
+function addNumberWidget(node, name, field, value) {
+  const isInt = field.type === "int";
+  const options = { default: value, step: field.step ?? (isInt ? 1 : 0.01) };
+  // A loaded value outside the editing range widens it instead of being changed.
+  options.min = Math.min(field.min ?? -Number.MAX_SAFE_INTEGER, value);
+  options.max = Math.max(field.max ?? Number.MAX_SAFE_INTEGER, value);
+  if (field.slider) {
+    options.display = "slider";
+  }
+  return comfyWidget(node, isInt ? "INT" : "FLOAT", name, options, value);
+}
+
+function addChoiceWidget(node, name, field, value, apply) {
+  const values = field.choices.map((choice) => [String(choice), choice]);
+  if (field.nullable) {
+    values.unshift([NULL_CHOICE, null]);
+  }
+  if (!values.some(([, choice]) => choice === value)) {
+    values.push([JSON.stringify(value), value]);
+  }
+  const selected = values.find(([, choice]) => choice === value)[0];
+  const byLabel = new Map(values);
+  const widget = node.addWidget("combo", name, selected, null, {
+    values: [...byLabel.keys()],
+  });
+  onEdit(widget, (label) => apply(byLabel.get(label)));
+  return widget;
+}
+
+function addJsonWidget(node, name, label, field, value, apply) {
+  const multiline = Boolean(field.multiline);
+  const text = JSON.stringify(value, null, multiline ? 2 : 0);
+  const widget = comfyWidget(node, "STRING", name, { default: text, multiline }, text);
+  onEdit(widget, (edited) => {
+    let parsed;
+    let valid = true;
+    try {
+      parsed = JSON.parse(edited);
+    } catch {
+      // Expected while typing; the label and outline below show it.
+      valid = false;
+    }
+    if (valid) {
+      apply(parsed);
+    }
+    widget.label = valid ? label : `${label} (invalid JSON, not applied)`;
+    if (widget.element) {
+      widget.element.style.outline = valid ? "" : "1px solid red";
+    }
+    node.setDirtyCanvas?.(true, true);
+  });
+  return widget;
+}
+
+function addField(node, group, key, save) {
+  const value = group.values[key];
+  const known = own(group.fields, key);
+  const label = known ? key : `${key} (unsupported)`;
+  const name = widgetName(node, `${group.name}/${key}`);
+  let field = known ?? guessedField(value);
+  const apply = (edited) => {
+    group.values[key] = edited;
+    save();
+  };
+
+  const isNumber = field.type === "int" || field.type === "float";
+  if (isNumber && (field.nullable || value === null)) {
+    const toggle = comfyWidget(
+      node,
+      "BOOLEAN",
+      widgetName(node, `${group.name}/${key}/set`),
+      { label_on: "set", label_off: "null" },
+      value !== null,
+    );
+    onEdit(toggle, (isSet) => {
+      apply(isSet ? Math.max(field.min, 0) : null);
+      // Wait until the widget that was clicked has finished its own event.
+      setTimeout(() => render(node), 0);
+    });
+    track(node, toggle, label);
+    if (value === null) {
+      return;
+    }
+  }
+
+  if (!fieldFitsValue(field, value)) {
+    field = { type: "json" };
+  }
+  let widget;
+  switch (field.type) {
+    case "int":
+    case "float":
+      widget = addNumberWidget(node, name, field, value);
+      onEdit(widget, apply);
+      break;
+    case "bool":
+      widget = comfyWidget(node, "BOOLEAN", name, {}, value);
+      onEdit(widget, apply);
+      break;
+    case "choice":
+      widget = addChoiceWidget(node, name, field, value, apply);
+      break;
+    case "text":
+      widget = comfyWidget(
+        node,
+        "STRING",
+        name,
+        { default: value, multiline: Boolean(field.multiline), placeholder: label },
+        value,
+      );
+      onEdit(widget, apply);
+      break;
+    default:
+      widget = addJsonWidget(node, name, label, field, value, apply);
+  }
+  track(node, widget, label);
+}
+
+// ---------------------------------------------------------------------------
+// Node
+// ---------------------------------------------------------------------------
+
+function isCollapsed(node, group) {
+  const saved = own(node.properties?.[COLLAPSED_PROPERTY], group.name);
+  return saved ?? Boolean(group.isFamily);
+}
+
+function removeDrawnWidgets(node) {
+  for (const widget of node.__llmSessionWidgets ?? []) {
+    if (!node.widgets.includes(widget)) {
+      continue;
+    }
+    if (typeof node.removeWidget === "function") {
+      node.removeWidget(widget);
+    } else {
+      widget.onRemove?.();
+      node.widgets.splice(node.widgets.indexOf(widget), 1);
+    }
+  }
+  node.__llmSessionWidgets = [];
+}
+
+function render(node, { keepHeight = false } = {}) {
+  const source = configWidget(node);
+  if (!source) {
+    return;
+  }
+  removeDrawnWidgets(node);
+  node.__llmSessionDrawing = (node.__llmSessionDrawing ?? 0) + 1;
+
+  let config = null;
+  try {
+    config = parseConfig(source.value);
+  } catch (error) {
+    console.warn("[ComfyUI-LLM-Session] config_json is not a JSON object.", error);
+  }
+  // Without a readable config, show the raw text so that it can be repaired.
+  source.hidden = config !== null;
+  source.options.hidden = config !== null;
+
+  const fileName = node.properties?.[FILE_PROPERTY];
+  addButton(node, "load_json", fileName ? `Load JSON (${fileName})` : "Load JSON", () =>
+    chooseFile(node),
+  );
+  addButton(node, "export_json", "Export JSON", () => exportFile(node));
+
+  if (config) {
+    const save = () => {
+      source.value = JSON.stringify(config, null, 2);
+    };
+    for (const group of configGroups(config, node.__llmSessionSchema)) {
+      const collapsed = isCollapsed(node, group);
+      addButton(node, `${group.name}/`, `${collapsed ? "▶" : "▼"} ${group.name}`, () => {
+        node.properties[COLLAPSED_PROPERTY] = {
+          ...node.properties[COLLAPSED_PROPERTY],
+          [group.name]: !collapsed,
+        };
+        setTimeout(() => render(node), 0);
+      });
+      if (!collapsed) {
+        for (const key of group.keys) {
+          addField(node, group, key, save);
+        }
+      }
+    }
+  }
+
+  const [minWidth, minHeight] = node.computeSize();
+  node.setSize([
+    Math.max(node.size[0], minWidth),
+    keepHeight ? Math.max(node.size[1], minHeight) : minHeight,
+  ]);
+  node.setDirtyCanvas?.(true, true);
+}
+
+async function loadFile(node, file) {
+  try {
+    const text = await file.text();
+    configWidget(node).value = JSON.stringify(parseConfig(text), null, 2);
+  } catch (error) {
+    showError(`Could not load ${file.name}`, error);
+    return;
+  }
+  node.properties[FILE_PROPERTY] = file.name;
+  render(node);
+}
+
+function chooseFile(node) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.addEventListener("change", () => {
+    if (input.files?.length) {
+      loadFile(node, input.files[0]);
+    }
+  });
+  input.click();
+}
+
+function exportFile(node) {
+  const url = URL.createObjectURL(
+    new Blob([`${configWidget(node).value}\n`], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = node.properties?.[FILE_PROPERTY] ?? DEFAULT_FILE_NAME;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function droppedJson(event) {
+  return [...(event.dataTransfer?.files ?? [])].find((file) =>
+    file.name.toLowerCase().endsWith(".json"),
+  );
+}
+
+app.registerExtension({
+  name: "ComfyUI-LLM-Session.SimpleConfig",
+  async beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name !== NODE_TYPE) {
+      return;
+    }
+    const spec = nodeData.input?.required?.[CONFIG_WIDGET];
+    const schema = spec?.[1]?.llm_session_schema;
+    if (!schema) {
+      console.warn("[ComfyUI-LLM-Session] Config schema is missing; showing plain JSON text.");
+      return;
+    }
+    const prototype = nodeType.prototype;
+    prototype.__llmSessionSchema = schema;
+
+    const originalOnNodeCreated = prototype.onNodeCreated;
+    prototype.onNodeCreated = function (...args) {
+      const result = originalOnNodeCreated?.apply(this, args);
+      render(this);
+      return result;
+    };
+
+    const originalConfigure = prototype.configure;
+    prototype.configure = function (...args) {
+      const result = originalConfigure?.apply(this, args);
+      render(this, { keepHeight: true });
+      return result;
+    };
+
+    prototype.onDragOver = function (event) {
+      return [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file");
+    };
+    prototype.onDragDrop = function (event) {
+      const file = droppedJson(event);
+      if (!file) {
+        return false;
+      }
+      loadFile(this, file);
+      return true;
+    };
+  },
+});

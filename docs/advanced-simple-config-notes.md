@@ -1,7 +1,7 @@
 # Advanced Simple Config Implementation Rules
 
 - Status: Canonical
-- Last reviewed: 2026-12-29
+- Last reviewed: 2027-01-01
 - Update when: Advanced Simple config support expands, validation rules change, or new advanced parameter categories are added.
 
 This document defines maintainer-facing implementation rules and review points
@@ -220,7 +220,9 @@ failures look like node bugs.
 
 ## Validation And Compatibility Rules
 
-Use an explicit allowlist for each advanced section.
+Use an explicit allowlist for each advanced section. The allowlists are the
+tables in `core/simple_config_schema.py`; a new key starts with a row there,
+which also gives it a control in `LLM Session Config (Simple)`.
 
 For each supported key:
 
