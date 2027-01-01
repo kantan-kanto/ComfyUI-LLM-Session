@@ -4,7 +4,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [1.10.0] - 2027-01-01
 
 - Added
   - Simple JSON `advanced_backend_kwargs.load_mode` (`-1` auto, `0` no mmap,

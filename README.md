@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.9.1
+**Version:** 1.10.0
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -386,8 +386,8 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.9.1
+### Current Version: 1.10.0
 
-- Gemma 4 in text-only mode builds its prompt from the chat template in the model GGUF, so `enable_thinking` works as set: 26B-A4B no longer prints `<|channel>thought` with thinking off or writes broken thinking markers with thinking on.
-- Muse Glimmer 1.5 (since 1.9.0) runs in text-only and Vision mode; see [COMPATIBILITY.md](COMPATIBILITY.md).
+- New node `LLM Session Config`: load a Simple JSON config and change its settings with sliders, lists and switches, then connect it to the `config` input of a Simple node. See [PARAMETERS.md](PARAMETERS.md).
+- Simple JSON `advanced_backend_kwargs.load_mode` sets how the model file is read into memory.
 - See [CHANGELOG.md](CHANGELOG.md), [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.
