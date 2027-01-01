@@ -222,7 +222,7 @@ failures look like node bugs.
 
 Use an explicit allowlist for each advanced section. The allowlists are the
 tables in `core/simple_config_schema.py`; a new key starts with a row there,
-which also gives it a control in `LLM Session Config (Simple)`.
+which also gives it a control in `LLM Session Config`.
 
 For each supported key:
 

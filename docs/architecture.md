@@ -114,7 +114,7 @@ External runtime dependencies:
   UI defaults, and option labels.
 - `core/simple_config_schema.py`: types, ranges and choices of the Simple JSON
   config keys. Its tables are the allowlist the config loader uses, and
-  `LLM Session Config (Simple)` sends them to the frontend to draw its controls.
+  `LLM Session Config` sends them to the frontend to draw its controls.
 - `core/turn_types.py`: shared dataclass result types.
 - `core/continue_rewrite.py`: language-aware rewrite of `continue` prompts.
 - `core/context_window.py`: how many past turns a prompt holds, shared by

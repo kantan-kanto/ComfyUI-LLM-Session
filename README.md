@@ -87,11 +87,11 @@ A simplified node with fewer parameter controls in the UI than
 LLM Dialogue Cycle. The UI stays minimal, while the JSON config file can also
 set advanced parameters that are not available on the standard node.
 
-### LLM Session Config (Simple)
+### LLM Session Config
 Loads a Simple-node JSON config file and shows its settings as editable
 controls. Connect its output to the `config` input of a Simple node to change
 settings without leaving ComfyUI. See
-[PARAMETERS.md](PARAMETERS.md#llm-session-config-simple).
+[PARAMETERS.md](PARAMETERS.md#llm-session-config).
 
 ### Unload LLM Model
 A utility output node that manually unloads the current LLM from VRAM.
@@ -179,7 +179,7 @@ file elsewhere and select it with `config_path`.
 - **history_dir**: Conversations persist as long as the same directory is used.
 - **config_path**: Optional JSON file used to override Simple-node defaults
   without directly editing `config/simple_defaults.json`.
-- **config**: Optional connection from `LLM Session Config (Simple)`. When it is
+- **config**: Optional connection from `LLM Session Config`. When it is
   connected, `config_path` is not read.
 - **force_text_only** (Dialogue Cycle Simple): Disables mmproj auto-detection.
   For current text-only dialogue, use `True`.

@@ -1,10 +1,10 @@
 import { app } from "../../scripts/app.js";
 
-// Draws the settings of "LLM Session Config (Simple)" from the JSON text in its
+// Draws the settings of "LLM Session Config" from the JSON text in its
 // config_json widget. Only config_json is saved: every other widget here is
 // rebuilt from it, so adding or removing a setting cannot shift saved values.
 
-const NODE_TYPE = "LLMSessionSimpleConfigNode";
+const NODE_TYPE = "LLMSessionConfigNode";
 const CONFIG_WIDGET = "config_json";
 const GENERAL = "general";
 const HIDDEN_GENERAL_KEYS = new Set(["schema_version"]);

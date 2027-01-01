@@ -11,7 +11,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     `1` mmap) sets how the model file is read into memory. `0` can keep a large
     model from running out of memory while it loads with `n_gpu_layers: -1` on
     an integrated GPU. The default is unchanged. See `ADVANCED_PARAMETERS.md`.
-  - New node `LLM Session Config (Simple)` loads a Simple JSON config and shows
+  - New node `LLM Session Config` loads a Simple JSON config and shows
     its settings as sliders, lists, switches and text boxes, grouped as in the
     JSON, so they can be changed without a text editor. Groups start folded;
     click a group name to open it. Connect the node to the new

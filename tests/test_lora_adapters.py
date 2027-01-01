@@ -550,7 +550,7 @@ def test_config_node_lists_only_adapter_files_by_relative_path(lora_env):
     _write_gguf(model_dir / "model.gguf", "model")
     _write_gguf(model_dir / "mmproj-x.gguf", "adapter")
 
-    spec = module.LLMSessionSimpleConfigNode.INPUT_TYPES()["required"]["config_json"]
+    spec = module.LLMSessionConfigNode.INPUT_TYPES()["required"]["config_json"]
 
     assert spec[1]["llm_session_schema"]["lora_files"] == [_LORA, "sub/Concise-LoRA.GGUF"]
 

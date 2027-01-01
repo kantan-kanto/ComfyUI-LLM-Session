@@ -127,7 +127,7 @@ Required checks:
 - [ ] Return sockets appear as expected.
 - [ ] Existing workflows can still load when compatibility should be preserved.
 
-When `LLM Session Config (Simple)` or `web/llm_session_simple_config.js` changed,
+When `LLM Session Config` or `web/llm_session_simple_config.js` changed,
 with Nodes 2.0 off and on:
 
 - [ ] Load JSON and dropping a file both show the values in the file.

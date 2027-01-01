@@ -149,7 +149,7 @@ _SUMMARY_HELPER_DEFAULTS: Dict[str, Any] = dict(SUMMARY_HELPER_DEFAULTS)
 _SIMPLE_WRAPPER_DEFAULTS: Dict[str, Any] = dict(SIMPLE_WRAPPER_DEFAULTS)
 
 _ADVANCED_SECTION_FIELDS = _core_simple_config_schema.ADVANCED_SECTION_FIELDS
-# Socket type between LLM Session Config (Simple) and the Simple nodes.
+# Socket type between LLM Session Config and the Simple nodes.
 _SIMPLE_CONFIG_TYPE = "LLM_SESSION_CONFIG"
 _SIMPLE_ALLOWED_KEYS = set(_core_simple_config_schema.GENERAL_FIELDS)
 _ADVANCED_GENERATION_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_generation_kwargs"])
@@ -876,9 +876,9 @@ def _parse_simple_config_json(config_json: str) -> Dict[str, Any]:
     try:
         config = json.loads((config_json or "").lstrip("\ufeff"))
     except ValueError as e:
-        raise ValueError(f"LLM Session Config (Simple): config_json is not valid JSON: {e}") from e
+        raise ValueError(f"LLM Session Config: config_json is not valid JSON: {e}") from e
     if not isinstance(config, dict):
-        raise ValueError("LLM Session Config (Simple): config_json must be a JSON object.")
+        raise ValueError("LLM Session Config: config_json must be a JSON object.")
     return config
 
 
@@ -4412,7 +4412,7 @@ def _session_chat_v3_inputs(legacy_input_types: Dict[str, Dict[str, tuple]]) -> 
 def _ui_simple_config_input() -> tuple:
     return (
         _SIMPLE_CONFIG_TYPE,
-        {"tooltip": "Optional settings from LLM Session Config (Simple). When connected, config_path is not read."},
+        {"tooltip": "Optional settings from LLM Session Config. When connected, config_path is not read."},
     )
 
 
@@ -6166,7 +6166,7 @@ class LLMDialogueCycleSimpleNode:
         )
 
 
-class LLMSessionSimpleConfigNode:
+class LLMSessionConfigNode:
     """Hold a Simple JSON config and edit it in the node.
 
     The whole config is one JSON string, so saved workflows do not depend on the
@@ -6336,7 +6336,7 @@ NODE_CLASS_MAPPINGS = {
     "LLMDialogueCycleSimpleNode": LLMDialogueCycleSimpleNode,
     "LLMSessionChatNode": LLMSessionChatV3Adapter or LLMSessionChatNode,
     "LLMDialogueCycleNode": LLMDialogueCycleNode,
-    "LLMSessionSimpleConfigNode": LLMSessionSimpleConfigNode,
+    "LLMSessionConfigNode": LLMSessionConfigNode,
     "UnloadLLMModelNode": UnloadLLMModelNode,
 }
 
@@ -6345,7 +6345,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "LLMDialogueCycleSimpleNode": "LLM Dialogue Cycle (Simple)",
     "LLMSessionChatNode": "LLM Session Chat",
     "LLMDialogueCycleNode": "LLM Dialogue Cycle",
-    "LLMSessionSimpleConfigNode": "LLM Session Config (Simple)",
+    "LLMSessionConfigNode": "LLM Session Config",
     "UnloadLLMModelNode": "Unload LLM Model",
 }
 

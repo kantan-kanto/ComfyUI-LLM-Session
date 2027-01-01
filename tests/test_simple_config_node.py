@@ -99,7 +99,7 @@ def test_connected_config_is_validated_like_a_config_file(load_nodes_module, cap
 def test_config_node_outputs_the_parsed_object(load_nodes_module):
     module = load_nodes_module()
 
-    assert module.LLMSessionSimpleConfigNode().build_config('\ufeff{"max_tokens": 5}') == ({"max_tokens": 5},)
+    assert module.LLMSessionConfigNode().build_config('\ufeff{"max_tokens": 5}') == ({"max_tokens": 5},)
 
 
 @pytest.mark.parametrize("text", ["", "{", "[1]", "null"])
@@ -107,12 +107,12 @@ def test_config_node_rejects_text_that_is_not_a_json_object(load_nodes_module, t
     module = load_nodes_module()
 
     with pytest.raises(ValueError, match="config_json"):
-        module.LLMSessionSimpleConfigNode().build_config(text)
+        module.LLMSessionConfigNode().build_config(text)
 
 
 def test_config_node_starts_from_the_default_config_and_sends_its_schema(load_nodes_module):
     module = load_nodes_module()
-    spec = module.LLMSessionSimpleConfigNode.INPUT_TYPES()["required"]["config_json"]
+    spec = module.LLMSessionConfigNode.INPUT_TYPES()["required"]["config_json"]
 
     shipped = module._read_simple_config_file(module._simple_config_path())
     assert json.loads(spec[1]["default"]) == shipped
@@ -126,9 +126,9 @@ def test_config_node_default_is_usable_when_the_default_file_is_missing(load_nod
     module = load_nodes_module()
     monkeypatch.setattr(module, "_simple_config_path", lambda: str(tmp_path / "missing.json"))
 
-    spec = module.LLMSessionSimpleConfigNode.INPUT_TYPES()["required"]["config_json"]
+    spec = module.LLMSessionConfigNode.INPUT_TYPES()["required"]["config_json"]
 
-    assert module.LLMSessionSimpleConfigNode().build_config(spec[1]["default"]) == ({"schema_version": 1},)
+    assert module.LLMSessionConfigNode().build_config(spec[1]["default"]) == ({"schema_version": 1},)
 
 
 def test_config_socket_is_the_last_simple_input_without_a_widget(load_nodes_module):
@@ -137,4 +137,11 @@ def test_config_socket_is_the_last_simple_input_without_a_widget(load_nodes_modu
     for node in (module.LLMSessionChatSimpleNode, module.LLMDialogueCycleSimpleNode):
         optional = node.INPUT_TYPES()["optional"]
         assert list(optional)[-1] == "config"
-        assert optional["config"][0] == module.LLMSessionSimpleConfigNode.RETURN_TYPES[0]
+        assert optional["config"][0] == module.LLMSessionConfigNode.RETURN_TYPES[0]
+
+
+def test_config_node_is_registered_under_the_id_saved_workflows_use(load_nodes_module):
+    module = load_nodes_module()
+
+    assert module.NODE_CLASS_MAPPINGS["LLMSessionConfigNode"] is module.LLMSessionConfigNode
+    assert module.NODE_DISPLAY_NAME_MAPPINGS["LLMSessionConfigNode"] == "LLM Session Config"

@@ -402,7 +402,7 @@ editing `config/simple_defaults.json`.
 
 If the config is missing or invalid, built-in safe defaults are used.
 
-### LLM Session Config (Simple)
+### LLM Session Config
 This node edits a Simple JSON config inside ComfyUI. Connect its `config` output
 to the `config` input of `LLM Session Chat (Simple)` or
 `LLM Dialogue Cycle (Simple)`.

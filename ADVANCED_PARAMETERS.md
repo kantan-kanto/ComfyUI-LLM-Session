@@ -5,7 +5,7 @@ This page explains advanced JSON-based parameter settings for the Simple nodes.
 Use these settings from a JSON file selected by the Simple node `config_path`;
 this lets you override Simple-node defaults without editing
 `config/simple_defaults.json` directly. To edit them inside ComfyUI, load the file
-in [LLM Session Config (Simple)](PARAMETERS.md#llm-session-config-simple).
+in [LLM Session Config](PARAMETERS.md#llm-session-config).
 
 ## Qwen3.8 Reasoning Effort
 
