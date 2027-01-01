@@ -1,7 +1,7 @@
 # ComfyUI-LLM-Session
 [en | [ja](README.ja.md)]
 
-**Version:** 1.10.0
+**Version:** 1.10.1
 **License:** GPL-3.0
 
 A local LLM execution environment that runs GGUF models via llama.cpp entirely inside **ComfyUI**, without external runtimes such as Ollama.
@@ -386,8 +386,8 @@ Areas needing help:
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed version history.
 
-### Current Version: 1.10.0
+### Current Version: 1.10.1
 
-- New node `LLM Session Config`: load a Simple JSON config and change its settings with sliders, lists and switches, then connect it to the `config` input of a Simple node. See [PARAMETERS.md](PARAMETERS.md).
+- New node `LLM Session Config` (since 1.10.0): load a Simple JSON config and change its settings with sliders, lists and switches, then connect it to the `config` input of a Simple node. See [PARAMETERS.md](PARAMETERS.md).
 - Simple JSON `advanced_backend_kwargs.load_mode` sets how the model file is read into memory.
 - See [CHANGELOG.md](CHANGELOG.md), [ADVANCED_PARAMETERS.md](ADVANCED_PARAMETERS.md) and [COMPATIBILITY.md](COMPATIBILITY.md) for details.
