@@ -11,6 +11,7 @@ const HIDDEN_GENERAL_KEYS = new Set(["schema_version"]);
 const NULL_CHOICE = "null";
 const COLLAPSED_PROPERTY = "llm_session_collapsed";
 const FILE_PROPERTY = "llm_session_file";
+const GROUP_HEADER_MARGIN = 15;
 const DEFAULT_FILE_NAME = "simple_config.json";
 
 const isObject = (value) =>
@@ -59,13 +60,11 @@ function configGroups(config, schema) {
       general.keys.push(key);
       continue;
     }
-    const isFamily = schema.families.includes(key);
     groups.push({
       name: key,
       values: value,
       keys: Object.keys(value),
-      fields: { ...own(schema.sections, key), ...(isFamily ? schema.common_family : {}) },
-      isFamily,
+      fields: { ...own(schema.sections, key), ...(schema.families.includes(key) ? schema.common_family : {}) },
     });
   }
   return groups;
@@ -130,6 +129,33 @@ function onEdit(widget, apply) {
 
 function addButton(node, name, label, action) {
   return track(node, node.addWidget("button", widgetName(node, name), null, action), label);
+}
+
+// A group name as plain left-aligned text; a button widget would center it in a box.
+function addGroupHeader(node, group, collapsed, action) {
+  const text = `${collapsed ? "▶" : "▼"} ${group.name}`;
+  const widget = node.addCustomWidget({
+    type: "llm_session_group",
+    name: widgetName(node, `${group.name}/`),
+    value: null,
+    options: {},
+    draw(ctx, _node, _width, y, height) {
+      ctx.save();
+      ctx.fillStyle = globalThis.LiteGraph?.WIDGET_TEXT_COLOR ?? "#ddd";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, GROUP_HEADER_MARGIN, y + height / 2);
+      ctx.restore();
+    },
+    mouse(event) {
+      if (event.type !== "pointerdown" && event.type !== "mousedown") {
+        return false;
+      }
+      action();
+      return true;
+    },
+  });
+  return track(node, widget, text);
 }
 
 function comfyWidget(node, type, name, options, value) {
@@ -262,7 +288,7 @@ function addField(node, group, key, save) {
 
 function isCollapsed(node, group) {
   const saved = own(node.properties?.[COLLAPSED_PROPERTY], group.name);
-  return saved ?? Boolean(group.isFamily);
+  return saved ?? true;
 }
 
 function removeDrawnWidgets(node) {
@@ -310,7 +336,7 @@ function render(node, { keepHeight = false } = {}) {
     };
     for (const group of configGroups(config, node.__llmSessionSchema)) {
       const collapsed = isCollapsed(node, group);
-      addButton(node, `${group.name}/`, `${collapsed ? "▶" : "▼"} ${group.name}`, () => {
+      addGroupHeader(node, group, collapsed, () => {
         node.properties[COLLAPSED_PROPERTY] = {
           ...node.properties[COLLAPSED_PROPERTY],
           [group.name]: !collapsed,

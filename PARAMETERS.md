@@ -411,8 +411,8 @@ to the `config` input of `LLM Session Chat (Simple)` or
   same. A new node starts from `config/simple_defaults.json`.
 - Only the settings in the loaded JSON are shown. Top-level settings are under
   `general`; each nested object, such as `advanced_generation_kwargs` or `qwen4`,
-  is a group with the same name. Click a group name to fold it. Model-family
-  groups start folded.
+  is a group with the same name. Click a group name to open or fold it.
+  All groups start folded.
 - A setting that may be unset has a `null` / `set` switch. `null` leaves the
   default in effect.
 - `(unsupported)` marks a key that the Simple nodes ignore.
