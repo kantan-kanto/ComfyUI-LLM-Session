@@ -419,6 +419,10 @@ to the `config` input of `LLM Session Chat (Simple)` or
   file in `add LoRA` to add one, or `(remove)` in an adapter's list to delete
   it. The lists hold the adapter GGUF files found in `models/LLM`; refresh the
   node definitions after adding a file.
+- An orange dot marks each setting whose value differs from the loaded JSON, and
+  each group that contains one. With Nodes 2.0 off, multi-line text boxes have no
+  label and show an orange left edge instead. Setting the original value again,
+  or loading a file, clears the mark.
 - `(unsupported)` marks a key that the Simple nodes ignore.
 - **Export JSON** saves the current settings as a new file.
 
@@ -449,8 +453,9 @@ before sharing the workflow. Reopening the workflow restores:
 
 - the connection and all values, including the ones you edited;
 - open and folded groups; groups you never clicked stay folded;
-- the name of the last loaded file on the **Load JSON** button. It does not show
-  whether values were edited after loading.
+- the name of the last loaded file on the **Load JSON** button, and the orange dots
+  of values edited after loading. For this, the workflow also keeps the loaded
+  value of each marked setting.
 
 The workflow is not linked to the original file:
 

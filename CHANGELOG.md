@@ -16,6 +16,8 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     JSON, so they can be changed without a text editor. Groups start folded;
     click a group name to open it. Connect the node to the new
     `config` input of either Simple node; `config_path` is then not read.
+    Values changed since the JSON was loaded are marked with an orange
+    dot.
     `lora_adapters` is shown as a file list and a scale slider per adapter.
     Without a connection the Simple nodes work as before. See `PARAMETERS.md`.
 - Changed
