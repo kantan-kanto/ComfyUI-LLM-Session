@@ -413,8 +413,10 @@ to the `config` input of `LLM Session Chat (Simple)` or
   `general`; each nested object, such as `advanced_generation_kwargs` or `qwen4`,
   is a group with the same name. Click a group name to open or fold it.
   All groups start folded.
-- A number that may be unset has a check box. Clear it to set `null`, which
-  leaves the default in effect.
+- A number that may be unset has a small switch in its row. Turn it off to set
+  `null`, which leaves the default in effect.
+- With Nodes 2.0 off, click a number to type it or drag it sideways to change it,
+  and double-click a slider to type its value.
 - `lora_adapters` shows a file list and a scale slider for each adapter. Choose a
   file in `add LoRA` to add one, or `(remove)` in an adapter's list to delete
   it. The lists hold the adapter GGUF files found in `models/LLM`; refresh the

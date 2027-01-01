@@ -14,6 +14,7 @@ const FILE_PROPERTY = "llm_session_file";
 const LOADED_VALUES_PROPERTY = "llm_session_loaded_values";
 const STYLE_ID = "llm-session-config-style";
 const PANEL_MIN_HEIGHT = 120;
+const PANEL_MARGIN = 4;
 const INITIAL_SIZE = [400, 480];
 const LORA_REMOVE = "(remove)";
 const LORA_ADD = "(select a file to add)";
@@ -147,43 +148,167 @@ function recordEdit(node, groupName, key, loaded, edited) {
 // Panel
 // ---------------------------------------------------------------------------
 
-// Plain HTML controls in one scrolling panel, so the node can have any size.
+// Plain HTML controls in one scrolling panel, so the node can have any size. The
+// two looks follow the widgets of the classic node view and of Nodes 2.0.
 const PANEL_STYLE = `
 .llm-session-config {
   box-sizing: border-box; width: 100%; height: 100%; min-height: ${PANEL_MIN_HEIGHT}px;
-  contain: size; overflow: hidden auto; scrollbar-width: thin; padding: 2px 6px 6px;
-  outline: none; color: var(--input-text, #ddd); font: 12px/1.4 sans-serif; pointer-events: auto;
+  contain: size; overflow: hidden auto; scrollbar-gutter: stable; outline: none;
+  color: var(--llm-text); font: 12px/18px Inter, Arial, sans-serif; pointer-events: auto;
+}
+.llm-session-config::-webkit-scrollbar { width: 6px; }
+.llm-session-config::-webkit-scrollbar-thumb { border-radius: 3px; background: #777; }
+@supports not selector(::-webkit-scrollbar) {
+  .llm-session-config { scrollbar-width: thin; }
 }
 .llm-session-config * { box-sizing: border-box; font: inherit; }
-.llm-session-config .group {
-  display: block; width: 100%; padding: 4px 0; border: 0; background: none;
-  color: inherit; text-align: left; cursor: pointer;
+.llm-session-config :is(button, input, select, textarea) {
+  appearance: none; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0;
+  outline: none; background: none; color: var(--llm-text);
 }
-.llm-session-config .row {
-  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: center; gap: 8px; min-height: 26px; padding: 1px 0 1px 12px;
+.llm-session-config input[type="number"]::-webkit-inner-spin-button { display: none; }
+.llm-session-config input[type="number"] { appearance: textfield; }
+.llm-session-config option { background: var(--comfy-input-bg, #222); color: var(--input-text, #ddd); }
+.llm-session-config .group { display: block; width: 100%; text-align: left; cursor: pointer; }
+/* One shape for both states: the characters for these triangles differ in size. */
+.llm-session-config .group::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px;
+  background: var(--llm-text); clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
-.llm-session-config .row.tall { display: block; padding-bottom: 4px; }
-.llm-session-config .name {
+.llm-session-config .group[aria-expanded="true"]::before { transform: rotate(90deg); }
+.llm-session-config .row { position: relative; }
+.llm-session-config .name, .llm-session-config .shown {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--descrip-text, #999);
 }
-.llm-session-config .changed::after {
-  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px;
-  border-radius: 50%; background: #e8a33d;
+.llm-session-config .name { color: var(--llm-dim); }
+.llm-session-config .changed::before, .llm-session-config .group .changed::after {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e8a33d;
 }
-.llm-session-config .name.changed::after { margin: 0 6px 0 0; float: left; margin-top: 4px; }
-.llm-session-config .control { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.llm-session-config input:not([type="checkbox"], [type="range"]),
-.llm-session-config select, .llm-session-config textarea {
-  flex: 1 1 0; width: 100%; min-width: 0; padding: 2px 6px;
-  border: 1px solid var(--border-color, #4e4e4e); border-radius: 4px;
-  background: var(--comfy-input-bg, #222); color: var(--input-text, #ddd);
+.llm-session-config .name.changed::before { content: ""; margin-right: 6px; }
+.llm-session-config .group .changed::after { content: ""; margin-left: 8px; }
+.llm-session-config button.step { flex: none; cursor: pointer; }
+.llm-session-config button.step::before { content: ""; display: block; margin: auto; }
+.llm-session-config button.step:disabled { cursor: default; }
+.llm-session-config input[type="checkbox"] { flex: none; cursor: pointer; }
+.llm-session-config .invalid { outline: 1px solid red !important; }
+.llm-session-config textarea {
+  display: block; width: 100%; height: 60px; resize: vertical;
+  font: var(--comfy-textarea-font-size, 10px)/normal monospace;
 }
-.llm-session-config textarea { display: block; height: 84px; resize: vertical; }
-.llm-session-config input[type="range"] { flex: 2 1 0; min-width: 0; }
-.llm-session-config input[type="checkbox"] { flex: none; margin: 0; }
-.llm-session-config .invalid { outline: 1px solid red; }
+
+/* Classic node view: one 20px pill or bar per setting, 4px apart. */
+.llm-session-config.classic { padding: 0 5px 4px 11px; }
+.classic .group { height: 20px; margin-bottom: 4px; }
+.classic .row {
+  display: flex; align-items: center; height: 20px; margin-bottom: 4px; overflow: hidden;
+  border: 1px solid var(--llm-line); border-radius: 10px; background: var(--llm-box);
+}
+.classic .control { display: contents; }
+.classic .name { order: 1; flex: 0 1 auto; padding-left: 14px; }
+.classic .step { order: 0; width: 19px; height: 18px; }
+.classic .step.inc { order: 4; }
+.classic .step::before {
+  width: 10px; height: 10px; background: var(--llm-text); clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.classic .step.dec::before { margin: 0 0 0 5px; transform: scaleX(-1); }
+.classic .step.inc::before { margin: 0 5px 0 4px; }
+.classic .step:disabled::before { background: var(--llm-off); }
+.classic .stepped .name { padding-left: 0; }
+.classic .control > :is(input[type="number"], input[type="text"]), .classic .choice .shown {
+  order: 3; flex: 1 1 40px; padding: 0 14px 0 8px; text-align: right;
+}
+.classic .stepped .control > :is(input[type="number"], .shown) { padding-right: 15px; }
+.classic .row.number { cursor: ew-resize; }
+.classic .row.number input[type="number"]:not(:focus) { pointer-events: none; }
+.classic input[type="checkbox"] { order: 5; width: 13px; height: 13px; margin-right: 8px; border-radius: 50%; background: #333; }
+.classic input[type="checkbox"]:checked { background: #89a; }
+.classic .toggle { cursor: pointer; }
+.classic .toggle .shown { order: 3; flex: 1; padding-right: 3px; text-align: right; color: var(--llm-dim); }
+.classic .toggle:has(:checked) .shown { color: var(--llm-text); }
+.classic .nullable .control > :is(input[type="number"], input[type="text"]) { padding-right: 6px; }
+.classic .nullable .step.inc { margin-right: 2px; }
+/* Invisible, but browsers indent the open list by the padding of the select. */
+.classic .choice select { position: absolute; inset: 0 19px; padding: 0 12px; opacity: 0; cursor: pointer; }
+/* The name and value line up with those of the number rows, which have arrows. */
+.classic .slider { border-radius: 0; }
+.classic .slider .name { padding-left: 19px; color: var(--llm-text); }
+.classic .slider :is(.name, .shown) { z-index: 1; pointer-events: none; }
+.classic .slider .control > :is(.shown, input[type="number"]) {
+  order: 3; flex: 1 0 auto; padding: 0 34px 0 8px; text-align: right;
+}
+.classic .slider .control > input[type="number"] { flex: 1 1 100px; width: 0; }
+.classic .slider.nullable .control > :is(.shown, input[type="number"]) { padding-right: 48px; }
+.classic .slider input[type="range"] {
+  position: absolute; inset: 0; width: 100%; height: 100%; cursor: ew-resize;
+  background: linear-gradient(to right, var(--llm-bar) var(--fill), transparent var(--fill));
+}
+.classic .slider.nullable input[type="range"] { width: calc(100% - 28px); }
+.classic .slider.nullable input[type="checkbox"] { position: absolute; right: 0; }
+.classic .slider input[type="range"]::-webkit-slider-thumb { appearance: none; width: 1px; height: 18px; }
+.classic .slider input[type="range"]::-moz-range-thumb { width: 1px; height: 18px; border: 0; opacity: 0; }
+.classic .slider:not(.editing) input[type="number"] { display: none; }
+.classic .slider.editing :is(.shown, input[type="range"]) { display: none; }
+.classic .row.tall { display: block; height: auto; overflow: visible; border: 0; border-radius: 0; background: none; }
+.classic .tall .name { padding: 0; }
+.classic .tall textarea { padding: 2px; background: var(--comfy-input-bg, #222); }
+
+/* Nodes 2.0: a name column and a rounded box column. */
+.llm-session-config.nodes2 { padding: 0 2px 4px 0; }
+.nodes2 .group { height: 24px; margin-bottom: 4px; padding-left: 3px; }
+.nodes2 .row {
+  display: grid; grid-template-columns: minmax(0, 168fr) minmax(0, 220fr);
+  align-items: center; gap: 8px; min-height: 24px; margin-bottom: 4px;
+}
+.nodes2 .control {
+  display: flex; align-items: center; height: 24px; overflow: hidden;
+  border-radius: 6px; background: var(--llm-box);
+}
+.nodes2 .slider .control, .nodes2 .text .control { height: 28px; }
+.nodes2 .toggle .control { justify-content: flex-end; background: none; }
+.nodes2 .toggle .shown, .nodes2 .slider .shown, .nodes2 .choice .shown { display: none; }
+.nodes2 .step { width: 24px; height: 24px; }
+.nodes2 .step::before {
+  width: 11px; height: 11px;
+  background: linear-gradient(var(--llm-dim-icon), var(--llm-dim-icon)) center / 11px 1px no-repeat;
+}
+.nodes2 .step.inc::before {
+  background: linear-gradient(var(--llm-dim-icon), var(--llm-dim-icon)) center / 11px 1px no-repeat,
+    linear-gradient(var(--llm-dim-icon), var(--llm-dim-icon)) center / 1px 11px no-repeat;
+}
+.nodes2 .step:disabled { opacity: 0.4; }
+.nodes2 .choice .step { display: none; }
+.nodes2 .control > :is(input[type="number"], input[type="text"], select) { flex: 1; height: 100%; padding: 0 4px; }
+.nodes2 .control > :is(input[type="text"], select) { padding: 0 12px; }
+.nodes2 .choice .control::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin: -3px 10px 0 -16px; pointer-events: none;
+  border: solid var(--llm-dim-icon); border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+.nodes2 .slider input[type="range"] {
+  flex: 1 1 0; height: 14px; margin-left: 12px; cursor: pointer;
+  background: linear-gradient(to right, var(--llm-dim-icon) var(--fill), var(--llm-track) var(--fill)) center / 100% 2px no-repeat;
+}
+.nodes2 .slider input[type="range"]::-webkit-slider-thumb {
+  appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--llm-dim-icon);
+}
+.nodes2 .slider input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; background: var(--llm-dim-icon); }
+.nodes2 .slider input[type="number"] { flex: 0 1 76px; text-align: center; font-size: 14px; }
+.nodes2 input[type="checkbox"] {
+  width: 40px; height: 24px; border-radius: 12px;
+  background: radial-gradient(circle at 12px 50%, var(--llm-dim-icon) 8px, transparent 8.5px) var(--llm-track);
+}
+.nodes2 input[type="checkbox"]:checked {
+  background: radial-gradient(circle at 28px 50%, var(--llm-knob) 8px, transparent 8.5px) #60a5fa;
+}
+.nodes2 .nullable input[type="checkbox"] {
+  order: -1; width: 24px; height: 14px; margin-left: 8px; border-radius: 7px;
+  background: radial-gradient(circle at 7px 50%, var(--llm-dim-icon) 4.5px, transparent 5px) var(--llm-track);
+}
+.nodes2 .nullable input[type="checkbox"]:checked {
+  background: radial-gradient(circle at 17px 50%, var(--llm-knob) 4.5px, transparent 5px) #60a5fa;
+}
+.nodes2 .row.tall { display: block; padding: 6px 12px; border-radius: 6px; background: var(--llm-box); }
+.nodes2 .tall .name { font-size: 10px; line-height: 14px; }
+.nodes2 .tall .control { display: block; height: auto; border-radius: 0; background: none; }
 `;
 
 function element(tag, properties = {}, ...children) {
@@ -199,6 +324,49 @@ function noteWorkflowChange() {
 }
 
 const isNodes2 = () => Boolean(globalThis.LiteGraph?.vueNodesMode);
+
+const CLASSIC_COLORS = {
+  text: "WIDGET_TEXT_COLOR",
+  dim: "WIDGET_SECONDARY_TEXT_COLOR",
+  box: "WIDGET_BGCOLOR",
+  line: "WIDGET_OUTLINE_COLOR",
+  off: "WIDGET_DISABLED_TEXT_COLOR",
+};
+
+const classicTheme = () =>
+  Object.values(CLASSIC_COLORS).map((key) => globalThis.LiteGraph?.[key]).join();
+
+// The names lie on the slider bar, and the standard bar color is too dark for dark text.
+function sliderBarColor() {
+  const context = document.createElement("canvas").getContext("2d");
+  context.fillStyle = globalThis.LiteGraph?.WIDGET_TEXT_COLOR ?? "#ddd";
+  // The canvas turns any opaque CSS color into #rrggbb.
+  const channels = context.fillStyle.match(/[0-9a-f]{2}/gi) ?? [];
+  const sum = channels.slice(0, 3).reduce((total, hex) => total + parseInt(hex, 16), 0);
+  return sum < 3 * 128 ? "#a9b8c6" : "#678";
+}
+
+function applyLook(panel) {
+  panel.__llmSessionTheme = classicTheme();
+  const colors = isNodes2()
+    ? {
+        text: "var(--component-node-foreground, #fff)",
+        dim: "var(--node-component-slot-text, #a0a0a0)",
+        box: "var(--component-node-widget-background, #313235)",
+        "dim-icon": "var(--component-node-foreground-secondary, #8a8a8a)",
+        track: "var(--component-node-border, #55565e)",
+        knob: "var(--base-background, #171718)",
+      }
+    : Object.fromEntries(
+        Object.entries(CLASSIC_COLORS).map(([name, key]) => [name, globalThis.LiteGraph?.[key]]),
+      );
+  colors.bar = sliderBarColor();
+  for (const [name, color] of Object.entries(colors)) {
+    panel.style.setProperty(`--llm-${name}`, color);
+  }
+  panel.classList.toggle("nodes2", isNodes2());
+  panel.classList.toggle("classic", !isNodes2());
+}
 
 function createPanel(node) {
   if (!document.getElementById(STYLE_ID)) {
@@ -251,74 +419,196 @@ function createPanel(node) {
 // Controls
 // ---------------------------------------------------------------------------
 
-function addRow(view, label, controls, { tall = false, changed = () => false, loaded } = {}) {
+// kind is the CSS class that gives the row its look: number, slider, toggle, choice, text or tall.
+function addRow(view, kind, label, controls, { changed = () => false, loaded } = {}) {
   const name = element("div", { className: "name", textContent: label });
   const control = element("div", { className: "control" }, ...controls);
-  view.panel.append(element("div", { className: tall ? "row tall" : "row" }, name, control));
+  // A label passes a click anywhere on a switch row to its check box.
+  const row = element(kind === "toggle" ? "label" : "div", { className: `row ${kind}` }, name, control);
+  view.panel.append(row);
   view.marks.push(() => {
     const isMarked = changed();
     name.classList.toggle("changed", isMarked);
-    name.title = isMarked && loaded !== undefined
+    row.title = isMarked && loaded !== undefined
       ? `${label}\nLoaded value: ${JSON.stringify(loaded).slice(0, 300)}`
       : label;
   });
+  return row;
 }
 
-function numberControls(field, value, apply) {
+function stepButton(direction, label, action) {
+  const button = element("button", { type: "button", className: `step ${direction}` });
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", action);
+  return button;
+}
+
+const notifyChange = (input) => input.dispatchEvent(new Event("change", { bubbles: true }));
+
+function addNumberRow(view, label, field, value, apply, options, extraControls = []) {
   const isInt = field.type === "int";
   // A loaded value outside the editing range widens it instead of being changed.
   const min = Math.min(field.min ?? -Number.MAX_SAFE_INTEGER, value);
   const max = Math.max(field.max ?? Number.MAX_SAFE_INTEGER, value);
   const step = field.step ?? (isInt ? 1 : 0.01);
+  const shownDecimals = Math.max(0, -Math.floor(Math.log10(step)));
   let current = value;
-  const box = element("input", { type: "number", min, max, step, value });
+
+  const box = element("input", { type: "number", min, max, step: "any" });
   const range = field.slider ? element("input", { type: "range", min, max, step }) : null;
+  const text = element("span", { className: "shown" });
+  const dec = stepButton("dec", `Decrease ${label}`, () => stepBy(-1));
+  const inc = stepButton("inc", `Increase ${label}`, () => stepBy(1));
+
   const show = (source) => {
-    for (const input of [box, range]) {
-      if (input && input !== source) {
-        input.value = current;
+    const decimals = String(current).split(".")[1]?.length ?? 0;
+    const shown = range ? current.toFixed(Math.max(shownDecimals, decimals)) : String(current);
+    if (source !== box) {
+      box.value = shown;
+    }
+    if (range) {
+      if (source !== range) {
+        range.value = current;
       }
+      range.style.setProperty("--fill", `${((current - min) / (max - min || 1)) * 100}%`);
     }
+    text.textContent = shown;
+    dec.disabled = current <= min;
+    inc.disabled = current >= max;
   };
-  const edit = (source) => {
-    const typed = source.value === "" ? NaN : Number(source.value);
-    if (!Number.isFinite(typed) || typed < min || typed > max || (isInt && !Number.isInteger(typed))) {
-      return;
+  const set = (wanted, source) => {
+    // Ten decimals remove the error of repeated floating-point steps.
+    const rounded = isInt ? Math.round(wanted) : Number(wanted.toFixed(10));
+    const settled = Math.min(max, Math.max(min, rounded));
+    if (settled !== current) {
+      current = settled;
+      apply(current);
     }
-    current = typed;
     show(source);
-    apply(current);
   };
-  box.addEventListener("input", () => edit(box));
-  // Typing may pass through unusable text; leaving the box settles on a usable value.
-  box.addEventListener("change", () => {
-    const typed = box.value === "" ? NaN : Number(box.value);
-    if (Number.isFinite(typed)) {
-      const settled = Math.min(max, Math.max(min, isInt ? Math.round(typed) : typed));
-      if (settled !== current) {
-        current = settled;
-        apply(current);
-      }
+  const stepBy = (count) => {
+    set(current + count * step);
+    notifyChange(box);
+  };
+  const typed = () => (box.value === "" ? NaN : Number(box.value));
+  box.addEventListener("input", () => {
+    const number = typed();
+    if (number >= min && number <= max && (!isInt || Number.isInteger(number))) {
+      set(number, box);
     }
-    show(null);
   });
-  range?.addEventListener("input", () => edit(range));
+  // Typing may pass through unusable text; leaving the box settles on a usable value.
+  box.addEventListener("change", () => set(Number.isFinite(typed()) ? typed() : current));
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      box.blur();
+    }
+  });
+
   show(null);
-  return range ? [range, box] : [box];
+  const controls = range ? [range, text, box] : [dec, box, inc];
+  const row = addRow(
+    view, range ? "slider" : "number stepped", label, [...extraControls, ...controls], options,
+  );
+  if (range) {
+    addSliderEditing(row, range, box, () => current, set);
+  } else {
+    addNumberDragging(row, box, step, () => current, set);
+  }
+  return row;
 }
 
-function selectControl(labels, selected, onSelect) {
+// Classic view: the bar shows its value as text, and a double click lets you type it.
+function addSliderEditing(row, range, box, current, set) {
+  let pressedAt = -Infinity;
+  let beforePress = current();
+  range.addEventListener("pointerdown", (event) => {
+    if (event.timeStamp - pressedAt > 500) {
+      beforePress = current();
+    }
+    pressedAt = event.timeStamp;
+  });
+  range.addEventListener("input", () => set(Number(range.value), range));
+  range.addEventListener("dblclick", () => {
+    if (isNodes2()) {
+      return;
+    }
+    // The clicks themselves moved the slider.
+    set(beforePress);
+    row.classList.add("editing");
+    box.focus();
+    box.select();
+  });
+  box.addEventListener("blur", () => row.classList.remove("editing"));
+}
+
+// Classic view: dragging sideways changes the number by one step per pixel, a click edits it.
+function addNumberDragging(row, box, step, current, set) {
+  row.addEventListener("pointerdown", (down) => {
+    if (
+      isNodes2() || down.button !== 0 || document.activeElement === box ||
+      down.target.closest("button, input[type=checkbox]")
+    ) {
+      return;
+    }
+    down.preventDefault();
+    const start = current();
+    let isDragging = false;
+    row.setPointerCapture(down.pointerId);
+    const move = (event) => {
+      const distance = (event.clientX - down.clientX) / (app.canvas?.ds?.scale || 1);
+      isDragging ||= Math.abs(distance) >= 3;
+      if (isDragging) {
+        set(start + Math.round(distance) * step);
+      }
+    };
+    const end = (event) => {
+      row.removeEventListener("pointermove", move);
+      row.removeEventListener("pointerup", end);
+      row.removeEventListener("pointercancel", end);
+      if (isDragging) {
+        notifyChange(box);
+      } else if (event.type === "pointerup") {
+        box.focus();
+        box.select();
+      }
+    };
+    row.addEventListener("pointermove", move);
+    row.addEventListener("pointerup", end);
+    row.addEventListener("pointercancel", end);
+  });
+}
+
+// hasSteps adds the arrows of the classic view; without them only the menu changes the value.
+function addSelectRow(view, label, labels, selected, onSelect, options, hasSteps = true) {
   const select = element(
     "select",
     {},
-    ...labels.map((label) => element("option", { value: label, textContent: label })),
+    ...labels.map((text) => element("option", { value: text, textContent: text })),
   );
   select.value = selected;
-  select.addEventListener("change", () => onSelect(select.value));
-  return select;
+  const text = element("span", { className: "shown" });
+  const stepBy = (count) => {
+    select.selectedIndex += count;
+    notifyChange(select);
+  };
+  const dec = stepButton("dec", `Previous ${label}`, () => stepBy(-1));
+  const inc = stepButton("inc", `Next ${label}`, () => stepBy(1));
+  const show = () => {
+    text.textContent = select.value;
+    dec.disabled = select.selectedIndex <= 0;
+    inc.disabled = select.selectedIndex >= labels.length - 1;
+  };
+  select.addEventListener("change", () => {
+    show();
+    onSelect(select.value);
+  });
+  show();
+  const controls = hasSteps ? [dec, select, text, inc] : [select, text];
+  addRow(view, hasSteps ? "choice stepped" : "choice", label, controls, options);
 }
 
-function choiceControl(field, value, apply) {
+function addChoiceRow(view, label, field, value, apply, options) {
   const values = field.choices.map((choice) => [String(choice), choice]);
   if (field.nullable) {
     values.unshift([NULL_CHOICE, null]);
@@ -328,11 +618,31 @@ function choiceControl(field, value, apply) {
   }
   const byLabel = new Map(values);
   const selected = values.find(([, choice]) => choice === value)[0];
-  return selectControl([...byLabel.keys()], selected, (label) => apply(byLabel.get(label)));
+  addSelectRow(
+    view, label, [...byLabel.keys()], selected, (text) => apply(byLabel.get(text)), options,
+  );
+}
+
+function checkBox(checked, onToggle) {
+  const box = element("input", { type: "checkbox", checked });
+  box.addEventListener("change", () => onToggle(box.checked));
+  return box;
+}
+
+function addToggleRow(view, label, value, apply, options) {
+  const text = element("span", { className: "shown", textContent: String(value) });
+  const box = checkBox(value, (checked) => {
+    text.textContent = String(checked);
+    apply(checked);
+  });
+  addRow(view, "toggle", label, [text, box], options);
 }
 
 function textControl(multiline, value, onInput) {
   const box = element(multiline ? "textarea" : "input", { value, spellcheck: false });
+  if (!multiline) {
+    box.type = "text";
+  }
   box.addEventListener("input", () => onInput(box.value, box));
   return box;
 }
@@ -371,35 +681,47 @@ function addLoraRows(view, field, value, loaded, apply) {
   };
 
   entries.forEach((entry, index) => {
-    const files = selectControl([entry.path, ...unused, LORA_REMOVE], entry.path, (path) =>
-      redraw(
-        path === LORA_REMOVE
-          ? entries.filter((other) => other !== entry)
-          : entries.map((other) => (other === entry ? { ...entry, path } : other)),
-      ),
+    // No arrows here: a stray click on one would swap or remove the adapter.
+    addSelectRow(
+      view,
+      `LoRA ${index + 1}`,
+      [entry.path, ...unused, LORA_REMOVE],
+      entry.path,
+      (path) =>
+        redraw(
+          path === LORA_REMOVE
+            ? entries.filter((other) => other !== entry)
+            : entries.map((other) => (other === entry ? { ...entry, path } : other)),
+        ),
+      { changed: () => !loadedEntry(entry) },
+      false,
     );
-    addRow(view, `LoRA ${index + 1}`, [files], { changed: () => !loadedEntry(entry) });
-
-    const scale = numberControls({ ...field, type: "float", slider: true }, scaleOf(entry), (edited) => {
-      entry.scale = edited;
-      apply(entries);
-    });
-    addRow(view, `LoRA ${index + 1} scale`, scale, {
-      changed: () => {
-        const before = loadedEntry(entry);
-        return !before || scaleOf(before) !== scaleOf(entry);
+    addNumberRow(
+      view,
+      `LoRA ${index + 1} scale`,
+      { ...field, type: "float", slider: true },
+      scaleOf(entry),
+      (edited) => {
+        entry.scale = edited;
+        apply(entries);
       },
-    });
+      {
+        changed: () => {
+          const before = loadedEntry(entry);
+          return !before || scaleOf(before) !== scaleOf(entry);
+        },
+      },
+    );
   });
 
   if (entries.length < field.max_items) {
     const hint = unused.length ? LORA_ADD : LORA_NO_FILES;
-    const add = selectControl([hint, ...unused], hint, (path) => {
+    const add = (path) => {
       if (path !== hint) {
         redraw([...entries, { path, scale: field.default }]);
       }
-    });
-    addRow(view, "add LoRA", [add]);
+    };
+    addSelectRow(view, "add LoRA", [hint, ...unused], hint, add, {}, false);
   }
 }
 
@@ -423,58 +745,57 @@ function addField(view, group, key) {
 
   const isNumber = field.type === "int" || field.type === "float";
   if (isNumber && (field.nullable || value === null)) {
-    const isSet = element("input", {
-      type: "checkbox",
-      checked: value !== null,
-      title: "Off: null, the default applies",
-    });
-    isSet.addEventListener("change", () => {
-      apply(isSet.checked ? Math.max(field.min, 0) : null);
+    const isSet = checkBox(value !== null, (checked) => {
+      apply(checked ? Math.max(field.min ?? 0, 0) : null);
       render(node);
     });
-    const controls = value === null
-      ? [element("input", { value: NULL_CHOICE, disabled: true })]
-      : fieldFitsValue(field, value)
-        ? numberControls(field, value, apply)
-        : [jsonControl(false, value, apply)];
-    addRow(view, label, [isSet, ...controls], options);
+    isSet.title = "Off: null, the default applies";
+    let row;
+    if (value === null) {
+      const box = element("input", { type: "text", value: NULL_CHOICE, disabled: true });
+      row = addRow(view, "text", label, [isSet, box], options);
+    } else if (fieldFitsValue(field, value)) {
+      row = addNumberRow(view, label, field, value, apply, options, [isSet]);
+    } else {
+      row = addRow(view, "text", label, [isSet, jsonControl(false, value, apply)], options);
+    }
+    row.classList.add("nullable");
     return;
   }
 
   if (!fieldFitsValue(field, value)) {
     field = { type: "json", multiline: field.type === "loras" };
   }
-  const tall = Boolean(field.multiline);
+  const isTall = Boolean(field.multiline);
+  const textKind = isTall ? "tall" : "text";
   switch (field.type) {
     case "int":
     case "float":
-      addRow(view, label, numberControls(field, value, apply), options);
+      addNumberRow(view, label, field, value, apply, options);
       break;
-    case "bool": {
-      const box = element("input", { type: "checkbox", checked: value });
-      box.addEventListener("change", () => apply(box.checked));
-      addRow(view, label, [box], options);
+    case "bool":
+      addToggleRow(view, label, value, apply, options);
       break;
-    }
     case "choice":
-      addRow(view, label, [choiceControl(field, value, apply)], options);
+      addChoiceRow(view, label, field, value, apply, options);
       break;
     case "text":
-      addRow(view, label, [textControl(tall, value, apply)], { ...options, tall });
+      addRow(view, textKind, label, [textControl(isTall, value, apply)], options);
       break;
     case "loras":
       addLoraRows(view, field, value, loaded, apply);
       break;
     default:
-      addRow(view, label, [jsonControl(tall, value, apply)], { ...options, tall });
+      addRow(view, textKind, label, [jsonControl(isTall, value, apply)], options);
   }
 }
 
 function addGroup(view, group) {
   const { node } = view;
   const collapsed = own(node.properties?.[COLLAPSED_PROPERTY], group.name) ?? true;
-  const name = element("span", { textContent: `${collapsed ? "▶" : "▼"} ${group.name}` });
+  const name = element("span", { textContent: group.name });
   const header = element("button", { type: "button", className: "group" }, name);
+  header.setAttribute("aria-expanded", String(!collapsed));
   header.addEventListener("click", () => {
     node.properties[COLLAPSED_PROPERTY] = {
       ...node.properties[COLLAPSED_PROPERTY],
@@ -522,6 +843,7 @@ function addWidgets(node) {
   const panel = node.addDOMWidget("settings", "llm_session_settings", createPanel(node), {
     serialize: false,
     getMinHeight: () => PANEL_MIN_HEIGHT,
+    margin: PANEL_MARGIN,
   });
   panel.serialize = false;
   node.__llmSessionPanel = panel;
@@ -547,6 +869,7 @@ function render(node) {
   node.__llmSessionLoadButton.label = fileName ? `Load JSON (${fileName})` : "Load JSON";
 
   const panel = panelWidget.element;
+  applyLook(panel);
   const scrollTop = panel.scrollTop;
   panel.replaceChildren();
   if (config) {
@@ -600,6 +923,14 @@ function exportFile(node) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function forEachConfigNode(action) {
+  for (const node of app.graph?.nodes ?? []) {
+    if (node.comfyClass === NODE_TYPE && node.__llmSessionPanel) {
+      action(node);
+    }
+  }
+}
+
 function hasDraggedFile(event) {
   return [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file");
 }
@@ -635,6 +966,16 @@ app.registerExtension({
       return result;
     };
 
+    // The classic view draws after every theme change, whose colors are not CSS variables.
+    const originalOnDrawForeground = prototype.onDrawForeground;
+    prototype.onDrawForeground = function (...args) {
+      const panel = this.__llmSessionPanel?.element;
+      if (panel && panel.__llmSessionTheme !== classicTheme()) {
+        applyLook(panel);
+      }
+      return originalOnDrawForeground?.apply(this, args);
+    };
+
     const originalConfigure = prototype.configure;
     prototype.configure = function (...args) {
       const result = originalConfigure?.apply(this, args);
@@ -660,10 +1001,12 @@ app.registerExtension({
       return;
     }
     configNodePrototype.__llmSessionSchema = schema;
-    for (const node of app.graph?.nodes ?? []) {
-      if (node.comfyClass === NODE_TYPE) {
-        render(node);
-      }
-    }
+    forEachConfigNode(render);
+  },
+  setup() {
+    // Switching Nodes 2.0 on or off keeps the nodes, so their look is changed here.
+    app.ui?.settings?.addEventListener?.("Comfy.VueNodes.Enabled.change", () =>
+      setTimeout(() => forEachConfigNode((node) => applyLook(node.__llmSessionPanel.element)), 0),
+    );
   },
 });
