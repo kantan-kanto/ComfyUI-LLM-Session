@@ -1,7 +1,7 @@
 # Architecture Overview
 
 - Status: Canonical
-- Last reviewed: 2026-12-19
+- Last reviewed: 2027-01-01
 - Update when: Module boundaries, dependency direction, or tracked top-level directories change.
 
 This document describes the repository structure, module layering, and dependency
@@ -112,6 +112,8 @@ External runtime dependencies:
 
 - `core/defaults.py`: centralized behavior-preserving defaults for node config,
   UI defaults, and option labels.
+- `core/simple_config_schema.py`: types, ranges and choices of the Simple JSON
+  config keys. Its tables are the allowlist the config loader uses.
 - `core/turn_types.py`: shared dataclass result types.
 - `core/continue_rewrite.py`: language-aware rewrite of `continue` prompts.
 - `core/context_window.py`: how many past turns a prompt holds, shared by

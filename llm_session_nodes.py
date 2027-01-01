@@ -105,6 +105,8 @@ TurnExecutionDependencies = _services_turn_execution.TurnExecutionDependencies
 TurnExecutionResult = _services_turn_execution.TurnExecutionResult
 TurnExecutionService = _services_turn_execution.TurnExecutionService
 
+_core_simple_config_schema = _import_layer_module("core.simple_config_schema")
+
 _core_logging_utils = _import_layer_module("core.logging_utils")
 log_error_safely = _core_logging_utils.log_error_safely
 get_module_logger = _core_logging_utils.get_module_logger
@@ -146,17 +148,17 @@ _FULL_UI_DIALOGUE_CYCLE_DEFAULTS = FULL_UI_DEFAULTS["dialogue_cycle"]
 _SUMMARY_HELPER_DEFAULTS: Dict[str, Any] = dict(SUMMARY_HELPER_DEFAULTS)
 _SIMPLE_WRAPPER_DEFAULTS: Dict[str, Any] = dict(SIMPLE_WRAPPER_DEFAULTS)
 
-_SIMPLE_ALLOWED_KEYS = set(_SIMPLE_DEFAULTS_BUILTIN.keys()) - {"schema_version"}
-_ADVANCED_GENERATION_ALLOWED_KEYS = {"seed", "top_k", "min_p", "present_penalty", "image_max_pixels"}
-_ADVANCED_SUMMARY_GENERATION_ALLOWED_KEYS = {"seed"}
-_ADVANCED_BACKEND_ALLOWED_KEYS = {"n_batch", "n_ubatch", "load_mode", "verbosity", "logits_all"}
+_ADVANCED_SECTION_FIELDS = _core_simple_config_schema.ADVANCED_SECTION_FIELDS
+_SIMPLE_ALLOWED_KEYS = set(_core_simple_config_schema.GENERAL_FIELDS)
+_ADVANCED_GENERATION_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_generation_kwargs"])
+_ADVANCED_SUMMARY_GENERATION_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_summary_generation_kwargs"])
+_ADVANCED_BACKEND_ALLOWED_KEYS = set(_ADVANCED_SECTION_FIELDS["advanced_backend_kwargs"])
 # llama.cpp load modes: -1 auto, 0 none (plain read), 1 mmap. The mlock modes pin
 # the model in RAM, which competes with other ComfyUI models, so they are left out.
-_ADVANCED_BACKEND_LOAD_MODES = (-1, 0, 1)
+_ADVANCED_BACKEND_LOAD_MODES = _core_simple_config_schema.ADVANCED_BACKEND_LOAD_MODES
 # Llama(...) arguments that some llama-cpp-python builds do not have.
 _OPTIONAL_LLAMA_LOAD_KEYS = ("load_mode", "verbosity")
-# Gemma 4 image_max_tokens is fixed at 512; llama.cpp aborts when one image exceeds n_ubatch.
-_ADVANCED_BACKEND_BATCH_MIN = 512
+_ADVANCED_BACKEND_BATCH_MIN = _core_simple_config_schema.ADVANCED_BACKEND_BATCH_MIN
 # Per-family "lora_adapters" entries in Simple config.
 _LORA_ADAPTER_ALLOWED_KEYS = {"path", "scale"}
 _LORA_ADAPTER_SCALE_DEFAULT = 1.0
@@ -164,14 +166,14 @@ _LORA_ADAPTER_SCALE_MIN = 0.0
 _LORA_ADAPTER_SCALE_MAX = 2.0
 _LORA_ADAPTERS_MAX = 4
 _DEFAULT_IMAGE_MAX_PIXELS = 262144
-_IMAGE_MAX_PIXELS_MIN = 65536
-_IMAGE_MAX_PIXELS_MAX = 4194304
+_IMAGE_MAX_PIXELS_MIN = _core_simple_config_schema.IMAGE_MAX_PIXELS_MIN
+_IMAGE_MAX_PIXELS_MAX = _core_simple_config_schema.IMAGE_MAX_PIXELS_MAX
 _QWEN38_REASONING_EFFORT_DEFAULT = "medium"
-_QWEN38_REASONING_EFFORT_VALUES = {"xhigh", "medium", "low"}
+_QWEN38_REASONING_EFFORT_VALUES = set(_core_simple_config_schema.QWEN38_REASONING_EFFORTS)
 # Qwen4 thinking-on efforts. "off" is expressed as enable_thinking=false so the two
 # settings never conflict in the Qwen4 chat template.
 _QWEN4_REASONING_EFFORT_DEFAULT = "high"
-_QWEN4_REASONING_EFFORT_VALUES = {"xhigh", "high", "low"}
+_QWEN4_REASONING_EFFORT_VALUES = set(_core_simple_config_schema.QWEN4_REASONING_EFFORTS)
 # Inkling 2 thinking-on efforts. With thinking off the template runs at "none"
 # and the answer header is written into the prompt, which skips thinking.
 _INKLING2_REASONING_EFFORT_DEFAULT = "high"
@@ -186,7 +188,7 @@ _INKLING2_REASONING_EFFORT_LEVELS = {
     "xhigh": "0.99",
     "max": "0.99",
 }
-_INKLING2_REASONING_EFFORT_VALUES = set(_INKLING2_REASONING_EFFORT_LEVELS) - {_INKLING2_REASONING_EFFORT_OFF}
+_INKLING2_REASONING_EFFORT_VALUES = set(_core_simple_config_schema.INKLING2_REASONING_EFFORTS)
 # Thinking and the answer are separated only by these control tokens, which
 # never reach the output text; see _separate_inkling2_reasoning().
 _INKLING2_THINKING_MARKER = "<|content_thinking|>"
@@ -202,7 +204,7 @@ _INKLING2_GENERATION_PROMPT = (
 # "low", which the answer recipient makes unused.
 _MUSE_GLIMMER_REASONING_EFFORT_DEFAULT = "medium"
 _MUSE_GLIMMER_REASONING_EFFORT_OFF = "off"
-_MUSE_GLIMMER_REASONING_EFFORT_VALUES = {"low", "medium", "high", "xhigh"}
+_MUSE_GLIMMER_REASONING_EFFORT_VALUES = set(_core_simple_config_schema.MUSE_GLIMMER_REASONING_EFFORTS)
 _MUSE_GLIMMER_TEMPLATE_EFFORT_WHEN_OFF = "low"
 # Thinking and the answer are separate messages; their headers stay in the
 # output text, see _separate_muse_glimmer_reasoning().
@@ -566,6 +568,33 @@ def _simple_config_path() -> str:
 def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
     """Load Simple defaults from JSON, falling back to built-in safe defaults."""
     cfg_path = _normalize_config_path(config_path) or _simple_config_path()
+    return _simple_defaults_from_config(_read_simple_config_file(cfg_path), cfg_path)
+
+
+def _read_simple_config_file(cfg_path: str) -> Optional[Dict[str, Any]]:
+    """Return the parsed JSON of a Simple config file, or None after logging why it is unavailable."""
+    log_level = _SIMPLE_DEFAULTS_BUILTIN["log_level"]
+    if not cfg_path:
+        _simple_config_log("No config path provided; using built-in defaults.", log_level)
+        return None
+    if not os.path.exists(cfg_path):
+        _simple_config_log(f"Config not found: {cfg_path} (using built-in defaults)", log_level)
+        return None
+    try:
+        # Use utf-8-sig to tolerate BOM without failing JSON parsing.
+        with open(cfg_path, "r", encoding="utf-8-sig") as f:
+            config_obj = json.load(f)
+    except Exception:
+        _simple_config_log(f"Failed to load config: {cfg_path}", log_level)
+        return None
+    if not isinstance(config_obj, dict):
+        _simple_config_log(f"Config JSON is not an object: {cfg_path}", log_level)
+        return None
+    return config_obj
+
+
+def _simple_defaults_from_config(config_obj: Optional[Dict[str, Any]], source: str) -> Dict[str, Any]:
+    """Validate a parsed Simple config over the built-in defaults; ``source`` names it in logs."""
     defaults = dict(_SIMPLE_DEFAULTS_BUILTIN)
     defaults["reasoning_effort"] = _QWEN38_REASONING_EFFORT_DEFAULT
     defaults["image_max_pixels"] = _DEFAULT_IMAGE_MAX_PIXELS
@@ -575,23 +604,13 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
     defaults["lora_adapters_by_family"] = {}
     log_level_hint = defaults.get("log_level", _SIMPLE_DEFAULTS_BUILTIN["log_level"])
 
-    if not cfg_path:
-        _simple_config_log("No config path provided; using built-in defaults.", log_level_hint)
-        return defaults
-    if not os.path.exists(cfg_path):
-        _simple_config_log(f"Config not found: {cfg_path} (using built-in defaults)", log_level_hint)
+    if config_obj is None:
         return defaults
 
     try:
-        # Use utf-8-sig to tolerate BOM without failing JSON parsing.
-        with open(cfg_path, "r", encoding="utf-8-sig") as f:
-            config_obj = json.load(f)
-        if not isinstance(config_obj, dict):
-            _simple_config_log(f"Config JSON is not an object: {cfg_path}", log_level_hint)
-            return defaults
         if int(config_obj.get("schema_version", 1)) != 1:
             # Future-proof: unknown schema -> ignore
-            _simple_config_log(f"Config schema_version unsupported: {config_obj.get('schema_version')} in {cfg_path}", log_level_hint)
+            _simple_config_log(f"Config schema_version unsupported: {config_obj.get('schema_version')} in {source}", log_level_hint)
             return defaults
 
         if "log_level" in config_obj:
@@ -602,7 +621,7 @@ def _load_simple_defaults(config_path: Optional[str] = None) -> Dict[str, Any]:
                 continue
             defaults[k] = v
     except Exception:
-        _simple_config_log(f"Failed to load config: {cfg_path}", log_level_hint)
+        _simple_config_log(f"Failed to load config: {source}", log_level_hint)
         return defaults
 
     chat_handler_overrides: Dict[str, Dict[str, Any]] = {}
