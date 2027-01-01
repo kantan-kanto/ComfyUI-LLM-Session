@@ -16,6 +16,7 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
     JSON, so they can be changed without a text editor. Groups start folded;
     click a group name to open it. Connect the node to the new
     `config` input of either Simple node; `config_path` is then not read.
+    `lora_adapters` is shown as a file list and a scale slider per adapter.
     Without a connection the Simple nodes work as before. See `PARAMETERS.md`.
 - Changed
   - When the installed `llama-cpp-python` rejects `verbosity` and loading

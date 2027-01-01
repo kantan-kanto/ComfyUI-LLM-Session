@@ -11,10 +11,11 @@
 The keys of each table are the allowlist of the matching config section, so a new
 setting starts with one row here. A row describes the value for editing:
 
-- ``type``: ``int``, ``float``, ``bool``, ``choice``, ``text`` or ``json``
+- ``type``: ``int``, ``float``, ``bool``, ``choice``, ``text``, ``loras`` or ``json``
 - ``min`` / ``max`` / ``step``: editing range; ``max`` is a convenience limit unless
   the config loader enforces it
 - ``choices``: accepted values in display order
+- ``max_items``: most entries of a ``loras`` list; its other ranges describe ``scale``
 - ``slider``: show as a slider
 - ``multiline``: show as a multi-line text box
 - ``nullable``: ``null`` means "not set", so the backend or node default applies
@@ -37,6 +38,10 @@ ADVANCED_BACKEND_LOAD_MODES: Tuple[int, ...] = (-1, 0, 1)
 ADVANCED_BACKEND_BATCH_MIN = 512
 IMAGE_MAX_PIXELS_MIN = 65536
 IMAGE_MAX_PIXELS_MAX = 4194304
+LORA_ADAPTER_SCALE_DEFAULT = 1.0
+LORA_ADAPTER_SCALE_MIN = 0.0
+LORA_ADAPTER_SCALE_MAX = 2.0
+LORA_ADAPTERS_MAX = 4
 
 QWEN38_REASONING_EFFORTS: Tuple[str, ...] = ("xhigh", "medium", "low")
 QWEN4_REASONING_EFFORTS: Tuple[str, ...] = ("xhigh", "high", "low")
@@ -127,5 +132,12 @@ FAMILY_FIELDS: Dict[str, FieldTable] = {
 
 # Accepted in the object of every model family, including those not in FAMILY_FIELDS.
 COMMON_FAMILY_FIELDS: FieldTable = {
-    "lora_adapters": {"type": "json", "multiline": True},
+    "lora_adapters": {
+        "type": "loras",
+        "max_items": LORA_ADAPTERS_MAX,
+        "default": LORA_ADAPTER_SCALE_DEFAULT,
+        "min": LORA_ADAPTER_SCALE_MIN,
+        "max": LORA_ADAPTER_SCALE_MAX,
+        "step": 0.01,
+    },
 }

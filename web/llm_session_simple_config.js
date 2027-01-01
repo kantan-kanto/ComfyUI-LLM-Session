@@ -12,7 +12,12 @@ const NULL_CHOICE = "null";
 const COLLAPSED_PROPERTY = "llm_session_collapsed";
 const FILE_PROPERTY = "llm_session_file";
 const GROUP_HEADER_MARGIN = 15;
+const LORA_REMOVE = "(remove)";
+const LORA_ADD = "(select a file to add)";
+const LORA_NO_FILES = "(no more LoRA files in models/LLM)";
 const DEFAULT_FILE_NAME = "simple_config.json";
+
+let configNodePrototype = null;
 
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -83,6 +88,14 @@ function guessedField(value) {
   return { type: "json" };
 }
 
+function isLoraEntry(entry) {
+  return (
+    isObject(entry) &&
+    typeof entry.path === "string" &&
+    (entry.scale == null || typeof entry.scale === "number")
+  );
+}
+
 // A value of another type than the table expects is still shown, as JSON text.
 function fieldFitsValue(field, value) {
   switch (field.type) {
@@ -94,6 +107,8 @@ function fieldFitsValue(field, value) {
       return typeof value === "boolean";
     case "text":
       return typeof value === "string";
+    case "loras":
+      return value === null || (Array.isArray(value) && value.every(isLoraEntry));
     default:
       return true;
   }
@@ -218,6 +233,62 @@ function addJsonWidget(node, name, label, field, value, apply) {
   return widget;
 }
 
+// Each adapter is a file list and a scale slider; the last list adds an adapter.
+function addLoraWidgets(node, name, field, value, apply) {
+  const entries = value ?? [];
+  const pathKey = (path) => path.trim().replaceAll("\\", "/").toLowerCase();
+  const used = new Set(entries.map((entry) => pathKey(entry.path)));
+  const unused = node.__llmSessionSchema.lora_files.filter((file) => !used.has(pathKey(file)));
+  const redraw = (edited) => {
+    apply(edited);
+    setTimeout(() => render(node), 0);
+  };
+
+  entries.forEach((entry, index) => {
+    const number = index + 1;
+    const combo = node.addWidget(
+      "combo",
+      widgetName(node, `${name}/${number}/path`),
+      entry.path,
+      null,
+      { values: [entry.path, ...unused, LORA_REMOVE] },
+    );
+    onEdit(combo, (path) => {
+      if (path === LORA_REMOVE) {
+        redraw(entries.filter((other) => other !== entry));
+      } else if (path !== entry.path) {
+        redraw(entries.map((other) => (other === entry ? { ...entry, path } : other)));
+      }
+    });
+    track(node, combo, `LoRA ${number}`);
+
+    const scale = addNumberWidget(
+      node,
+      widgetName(node, `${name}/${number}/scale`),
+      { ...field, type: "float", slider: true },
+      entry.scale ?? field.default,
+    );
+    onEdit(scale, (edited) => {
+      entry.scale = edited;
+      apply(entries);
+    });
+    track(node, scale, `LoRA ${number} scale`);
+  });
+
+  if (entries.length < field.max_items) {
+    const hint = unused.length ? LORA_ADD : LORA_NO_FILES;
+    const add = node.addWidget("combo", widgetName(node, `${name}/add`), hint, null, {
+      values: [hint, ...unused],
+    });
+    onEdit(add, (path) => {
+      if (path !== hint) {
+        redraw([...entries, { path, scale: field.default }]);
+      }
+    });
+    track(node, add, "add LoRA");
+  }
+}
+
 function addField(node, group, key, save) {
   const value = group.values[key];
   const known = own(group.fields, key);
@@ -250,7 +321,11 @@ function addField(node, group, key, save) {
   }
 
   if (!fieldFitsValue(field, value)) {
-    field = { type: "json" };
+    field = { type: "json", multiline: field.type === "loras" };
+  }
+  if (field.type === "loras") {
+    addLoraWidgets(node, `${group.name}/${key}`, field, value, apply);
+    return;
   }
   let widget;
   switch (field.type) {
@@ -414,6 +489,7 @@ app.registerExtension({
     }
     const prototype = nodeType.prototype;
     prototype.__llmSessionSchema = schema;
+    configNodePrototype = prototype;
 
     const originalOnNodeCreated = prototype.onNodeCreated;
     prototype.onNodeCreated = function (...args) {
@@ -440,5 +516,19 @@ app.registerExtension({
       loadFile(this, file);
       return true;
     };
+  },
+  // "Refresh node definitions" also picks up LoRA files added since the page loaded.
+  refreshComboInNodes(defs) {
+    const spec = defs?.[NODE_TYPE]?.input?.required?.[CONFIG_WIDGET];
+    const schema = spec?.[1]?.llm_session_schema;
+    if (!schema || !configNodePrototype) {
+      return;
+    }
+    configNodePrototype.__llmSessionSchema = schema;
+    for (const node of app.graph?.nodes ?? []) {
+      if (node.comfyClass === NODE_TYPE) {
+        render(node, { keepHeight: true });
+      }
+    }
   },
 });

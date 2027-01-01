@@ -7,7 +7,7 @@ import pytest
 from core import defaults as core_defaults
 from core import simple_config_schema as schema
 
-_TYPES = {"int", "float", "bool", "choice", "text", "json"}
+_TYPES = {"int", "float", "bool", "choice", "text", "loras", "json"}
 
 
 def _all_fields():
@@ -32,7 +32,7 @@ def test_general_fields_match_simple_default_keys():
 def test_field_describes_an_editable_json_value(field):
     assert field["type"] in _TYPES
     json.dumps(field)
-    if field["type"] in {"int", "float"}:
+    if field["type"] in {"int", "float", "loras"}:
         assert field["min"] < field["max"]
     if field["type"] == "choice":
         assert len(field["choices"]) >= 2

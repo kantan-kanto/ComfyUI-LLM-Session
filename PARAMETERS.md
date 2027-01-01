@@ -415,6 +415,10 @@ to the `config` input of `LLM Session Chat (Simple)` or
   All groups start folded.
 - A setting that may be unset has a `null` / `set` switch. `null` leaves the
   default in effect.
+- `lora_adapters` shows a file list and a scale slider for each adapter. Choose a
+  file in `add LoRA` to add one, or `(remove)` in an adapter's list to delete
+  it. The lists hold the adapter GGUF files found in `models/LLM`; refresh the
+  node definitions after adding a file.
 - `(unsupported)` marks a key that the Simple nodes ignore.
 - **Export JSON** saves the current settings as a new file.
 

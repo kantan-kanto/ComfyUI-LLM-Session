@@ -541,3 +541,25 @@ def test_unload_log_of_a_text_only_model_without_lora_has_no_extras(lora_env, ca
     lines = [line for line in capsys.readouterr().out.splitlines() if "Unloading model:" in line]
     assert len(lines) == 1
     assert lines[0].endswith(f"Unloading model: {model_dir / _QWEN4_MODEL}")
+
+
+def test_config_node_lists_only_adapter_files_by_relative_path(lora_env):
+    module, model_dir, _ = lora_env
+    (model_dir / "sub").mkdir()
+    _write_gguf(model_dir / "sub" / "Concise-LoRA.GGUF", "adapter")
+    _write_gguf(model_dir / "model.gguf", "model")
+    _write_gguf(model_dir / "mmproj-x.gguf", "adapter")
+
+    spec = module.LLMSessionSimpleConfigNode.INPUT_TYPES()["required"]["config_json"]
+
+    assert spec[1]["llm_session_schema"]["lora_files"] == [_LORA, "sub/Concise-LoRA.GGUF"]
+
+
+def test_lora_file_list_shows_a_path_found_in_two_roots_once(load_nodes_module, tmp_path):
+    module = load_nodes_module()
+    roots = [tmp_path / "a", tmp_path / "b"]
+    for root in roots:
+        root.mkdir()
+        _write_gguf(root / _LORA, "adapter")
+
+    assert module._list_lora_adapters([str(root) for root in roots]) == [_LORA]

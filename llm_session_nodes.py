@@ -163,10 +163,10 @@ _OPTIONAL_LLAMA_LOAD_KEYS = ("load_mode", "verbosity")
 _ADVANCED_BACKEND_BATCH_MIN = _core_simple_config_schema.ADVANCED_BACKEND_BATCH_MIN
 # Per-family "lora_adapters" entries in Simple config.
 _LORA_ADAPTER_ALLOWED_KEYS = {"path", "scale"}
-_LORA_ADAPTER_SCALE_DEFAULT = 1.0
-_LORA_ADAPTER_SCALE_MIN = 0.0
-_LORA_ADAPTER_SCALE_MAX = 2.0
-_LORA_ADAPTERS_MAX = 4
+_LORA_ADAPTER_SCALE_DEFAULT = _core_simple_config_schema.LORA_ADAPTER_SCALE_DEFAULT
+_LORA_ADAPTER_SCALE_MIN = _core_simple_config_schema.LORA_ADAPTER_SCALE_MIN
+_LORA_ADAPTER_SCALE_MAX = _core_simple_config_schema.LORA_ADAPTER_SCALE_MAX
+_LORA_ADAPTERS_MAX = _core_simple_config_schema.LORA_ADAPTERS_MAX
 _DEFAULT_IMAGE_MAX_PIXELS = 262144
 _IMAGE_MAX_PIXELS_MIN = _core_simple_config_schema.IMAGE_MAX_PIXELS_MIN
 _IMAGE_MAX_PIXELS_MAX = _core_simple_config_schema.IMAGE_MAX_PIXELS_MAX
@@ -890,6 +890,7 @@ def _simple_config_ui_schema() -> Dict[str, Any]:
         "sections": {**schema.ADVANCED_SECTION_FIELDS, **schema.FAMILY_FIELDS},
         "common_family": schema.COMMON_FAMILY_FIELDS,
         "families": sorted(set(normalized_chat_format_map.values())),
+        "lora_files": _list_lora_adapters(_get_llm_model_roots()),
     }
 
 
@@ -1936,6 +1937,20 @@ def _list_gguf_recursive_multi(roots: list[str]) -> tuple[list[str], list[str]]:
     models.sort(key=str.lower)
     mmprojs.sort(key=str.lower)
     return models, mmprojs
+
+def _list_lora_adapters(roots: list[str]) -> list[str]:
+    """Return relative paths of the adapter GGUF files that the model list leaves out."""
+    adapters: dict[str, str] = {}
+    for root in roots:
+        base = Path(root)
+        for p in base.rglob("*"):
+            if p.suffix.lower() != ".gguf" or p.name.lower().startswith("mmproj") or not p.is_file():
+                continue
+            if is_gguf_adapter(str(p)):
+                rel = p.relative_to(base).as_posix()
+                adapters.setdefault(rel.lower(), rel)
+    return sorted(adapters.values(), key=str.lower)
+
 
 def _is_no_models_placeholder(model: Optional[str]) -> bool:
     return _NO_GGUF_MODELS_PLACEHOLDER in (model or "")
