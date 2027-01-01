@@ -3388,7 +3388,7 @@ def _resolve_lora_adapters(
 def _attach_lora_adapters(llm: Any, lora_adapters: List[Dict[str, Any]]) -> None:
     """Load the adapters into llm and make every evaluation apply them.
 
-    llama-cpp-python detaches all adapters on an eval() call that passes no
+    llama-cpp-python detaches all adapters on a Llama.eval call that passes no
     active_loras, and some paths never pass them (KV prefix prefill, multimodal
     text chunks). The instance's eval therefore supplies the configured adapters
     whenever the caller gives none, so summaries, retries and prefills all use them.
@@ -3404,7 +3404,7 @@ def _attach_lora_adapters(llm: Any, lora_adapters: List[Dict[str, Any]]) -> None
     if not callable(getattr(llm, "load_lora", None)) or not eval_accepts_loras:
         raise RuntimeError(
             "The installed llama-cpp-python cannot apply LoRA adapters (it has no Llama.load_lora "
-            "or eval(active_loras=...)). Remove lora_adapters from the Simple config, or install "
+            "or no active_loras argument of Llama.eval). Remove lora_adapters from the Simple config, or install "
             "a JamePeng llama-cpp-python build that supports them."
         )
 

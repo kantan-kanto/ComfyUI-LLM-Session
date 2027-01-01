@@ -4,6 +4,13 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
 
 ---
 
+## [1.10.1] - 2027-01-01
+
+- Fixed
+  - The error shown when the installed `llama-cpp-python` cannot apply LoRA
+    adapters is reworded. The Comfy Registry scan took `eval(` in its text for
+    code execution and flagged 1.8.0 to 1.9.1. LoRA behavior is unchanged.
+
 ## [1.10.0] - 2027-01-01
 
 - Added
