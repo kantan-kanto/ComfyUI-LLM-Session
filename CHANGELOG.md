@@ -26,6 +26,10 @@ All notable changes to ComfyUI-LLM-Session will be documented in this file.
   - When the installed `llama-cpp-python` rejects `verbosity` and loading
     without it also fails, the error shown is the original one, with the second
     error as its cause.
+- Documentation
+  - The example workflow and the README screenshots use `LLM Session Config`.
+    The README explains how to change the settings of the example and how to
+    follow a dialogue in the console while it is generated.
 
 ## [1.9.1] - 2026-12-20
 

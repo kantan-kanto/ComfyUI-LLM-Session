@@ -212,6 +212,9 @@ This workflow demonstrates **session persistence across executions** using **LLM
 5. Replace the text input with the Turn 2 prompt shown below
 6. Run the workflow again
 
+Change the settings in the connected `LLM Session Config` node. If you disconnect
+it, `config_path` or `config/simple_defaults.json` is used instead.
+
 ### Turn 1 Prompt (included in JSON)
 
 ```
@@ -244,6 +247,10 @@ Demonstrates session persistence across executions.
 ![LLM Dialogue Cycle Simple](images/LLM_Dialogue_Cycle_Simple.png)
 
 Demonstrates model-to-model dialogue with separate roles and a full transcript output.
+
+The node output appears only when the run ends. `stream_to_console` is on by
+default in the Simple nodes, so you can follow the dialogue in real time in the
+console where ComfyUI was started.
 
 ---
 

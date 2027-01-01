@@ -149,6 +149,8 @@ examples/example_workflow.json
 4. 1 回目を実行（Turn 1）
 5. テキスト入力を Turn 2 のプロンプトに差し替えて再実行
 
+設定は、接続済みの `LLM Session Config` ノードで変更します。接続を外すと、代わりに `config_path` または `config/simple_defaults.json` が使われます。
+
 ### Turn 1 Prompt (ワークフローに入力済み)
 
 ```
@@ -181,7 +183,7 @@ Do not output the explanation yet.
 ![LLM Dialogue Cycle Simple](images/LLM_Dialogue_Cycle_Simple.png)
 
 モデル同士を対話させている様子です。
-<br>ComfyUIでは、実行終了までアウトプットが出力されません。`history_dir`に保存されるテキストファイルをエディターなどで開いておくと、会話の進捗をリアルタイムに観察できます。
+<br>ノードの出力は、実行が終わるまで表示されません。Simple ノードの初期設定では `stream_to_console` が有効なので、ComfyUI を起動したコンソールで、生成中の会話をリアルタイムに確認できます。
 
 ---
 
