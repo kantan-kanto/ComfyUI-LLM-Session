@@ -424,12 +424,42 @@ to the `config` input of `LLM Session Chat (Simple)` or
 
 While `config` is connected, the Simple node uses only these settings and the
 built-in defaults; it does not read `config_path` or
-`config/simple_defaults.json`. Inputs on the Simple node itself, such as
-`reset_session` on Dialogue Cycle, keep their usual priority.
+`config/simple_defaults.json`.
 
-The settings are saved in the workflow, including system prompts. Later changes
-to the original file are not picked up until you load it again, and editing the
-node never changes the file.
+#### Priority over Simple node inputs
+
+The same rules apply to a file selected with `config_path`.
+
+- **System prompts on Dialogue Cycle (Simple)**: text in `system`, `systemA` or
+  `systemB` wins over `system_prompt`, `system_prompt_A` or `system_prompt_B` in
+  the config. Each input is checked on its own, and an empty or blank input uses
+  the config value. A role prompt wins over the shared one, so with
+  `system_prompt_A` in the config, filling in only `system` does not change the
+  prompt of model A.
+- **System prompt on Session Chat (Simple)**: the node has no system prompt
+  input, so the config value is always used.
+- **`reset_session`**: Dialogue Cycle (Simple) always uses the switch on the node
+  and ignores the config value. Session Chat (Simple) has no switch and uses the
+  config value.
+
+#### What a saved workflow keeps
+
+The whole config is saved in the workflow, including system prompts, so check it
+before sharing the workflow. Reopening the workflow restores:
+
+- the connection and all values, including the ones you edited;
+- open and folded groups; groups you never clicked stay folded;
+- the name of the last loaded file on the **Load JSON** button. It does not show
+  whether values were edited after loading.
+
+The workflow is not linked to the original file:
+
+- Editing values in the node never changes the file. Use **Export JSON** to save
+  them as a file.
+- Later changes to the file are not picked up until you load it again. Loading
+  replaces all values in the node, including your edits.
+- Moving or deleting the file has no effect on the workflow. Model and LoRA files
+  are still needed on the computer that runs it.
 
 ---
 
